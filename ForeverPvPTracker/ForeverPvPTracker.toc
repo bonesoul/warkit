@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: Forever PvP Tracker
+## Notes: Saves honor, PvP rank, reputation and PvP tokens to SavedVariables for reading outside the game.
+## Version: 0.1.0
+## SavedVariables: ForeverPvPTrackerDB
+ForeverPvPTracker.lua
