@@ -52,6 +52,9 @@ ForeverPvPTrackerDB = {
 - `honor` gives names to the returns assuming the Classic Era meaning of each call. `honor_raw` holds every
   return untouched, in order, with a missing value written as the string `"nil"`. Trust `honor_raw` if the
   server's honor system differs.
+- WoW Forever has no rank or weekly standing calls. Honor is a currency there, so `honor.honor_points` and
+  `honor.honor_points_max` are copied from the "Honor Points" entry (currency 1792) in `currencies`.
+- The realm key is `"Unknown"` because this client reports an empty realm name.
 - `reputation` lists every line of the reputation window in order, headers included. `header` is the header a
   faction sits under. Collapsed headers are opened for the read and closed again.
 - `marks` always has items 20558, 20559 and 20560, plus any item whose name contains "Mark of Honor". `bank` is

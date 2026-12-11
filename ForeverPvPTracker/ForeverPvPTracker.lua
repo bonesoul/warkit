@@ -11,10 +11,14 @@ local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 local MARK_ITEM_IDS = { 20558, 20559, 20560 }
 -- Any other item whose name contains one of these (lower case) is reported too.
 local MARK_NAME_PATTERNS = { "mark of honor" }
+-- On WoW Forever honor is a currency, not a weekly rank standing.
+local HONOR_CURRENCY_ID = 1792
+local HONOR_CURRENCY_NAME = "Honor Points"
 
 -- Battleground factions for the /fpt summary: faction id -> English name.
 local BG_FACTIONS = {
   [729] = "Frostwolf Clan", [510] = "The Defilers", [889] = "Warsong Outriders",
+  [2798] = "Darkspear Raiders", -- WoW Forever's own battleground faction
   [730] = "Stormpike Guard", [509] = "The League of Arathor", [890] = "Silverwing Sentinels",
 }
 
@@ -565,9 +569,11 @@ end
 ------------------------------------------------------------------------------
 
 local function currentRecord()
-  local realm = first(GetRealmName)
   local name = first(UnitName, "player")
-  if type(realm) ~= "string" or realm == "" or type(name) ~= "string" or name == "" then return nil end
+  if type(name) ~= "string" or name == "" then return nil end
+  local realm = first(GetRealmName)
+  if type(realm) ~= "string" or realm == "" then realm = first(GetNormalizedRealmName) end
+  if type(realm) ~= "string" or realm == "" then realm = "Unknown" end
   if type(ForeverPvPTrackerDB) ~= "table" then return nil, realm, name end
   local byRealm = ForeverPvPTrackerDB[realm]
   if type(byRealm) ~= "table" then return nil, realm, name end
@@ -578,7 +584,7 @@ end
 
 local function save(reason)
   local previous, realm, name = currentRecord()
-  if not realm or not name then return false end -- too early: the character is not known yet
+  if not realm or not name then return false, "the character name is not available yet" end
   previous = previous or {}
 
   local errors = {}
@@ -644,6 +650,17 @@ local function save(reason)
     record.currencies, record.currencies_api = previous.currencies, previous.currencies_api
   end
 
+  -- Honor held as a currency, copied next to the other honor numbers.
+  if type(record.honor) == "table" and type(record.currencies) == "table" then
+    for _, row in ipairs(record.currencies) do
+      if type(row) == "table" and not row.isHeader
+        and (row.currencyID == HONOR_CURRENCY_ID or row.name == HONOR_CURRENCY_NAME) then
+        record.honor.honor_points = tonumber(row.quantity)
+        record.honor.honor_points_max = tonumber(row.maxQuantity)
+      end
+    end
+  end
+
   record.events_registered = table.concat(registered, ",")
   record.errors = #errors > 0 and table.concat(errors, " | ") or nil
 
@@ -654,10 +671,11 @@ local function save(reason)
   return true, record
 end
 
+-- Returns saved, record; when not saved, the second value says why.
 local function safeSave(reason)
   local ok, saved, record = pcall(save, reason)
   if ok then return saved, record end
-  return false
+  return false, "error: " .. tostring(saved)
 end
 
 ------------------------------------------------------------------------------
@@ -728,14 +746,27 @@ local function summary(record)
   local honor = type(record.honor) == "table" and record.honor or {}
   say(show(record.name) .. " - " .. show(record.realm) .. ", saved " .. show(record.updated_at_text))
 
-  local rank = honor.rank_name or "no rank"
-  if honor.rank_number then rank = rank .. " (rank " .. honor.rank_number .. ")" end
-  if type(honor.rank_progress) == "number" then
-    rank = rank .. ", " .. string.format("%.1f", honor.rank_progress * 100) .. "% to next"
+  -- Only what this client reports is shown.
+  if honor.rank_name or honor.rank_number then
+    local rank = honor.rank_name or "?"
+    if honor.rank_number then rank = rank .. " (rank " .. honor.rank_number .. ")" end
+    if type(honor.rank_progress) == "number" then
+      rank = rank .. ", " .. string.format("%.1f", honor.rank_progress * 100) .. "% to next"
+    end
+    say("Rank: " .. rank)
+  elseif honor.pvp_name then
+    say("Title: " .. honor.pvp_name)
   end
-  say("Rank: " .. rank)
-  say("This week: " .. show(honor.this_week_hk) .. " HK, " .. show(honor.this_week_honor) .. " honor. Lifetime: "
-    .. show(honor.lifetime_hk) .. " HK.")
+  if honor.honor_points then
+    local line = "Honor Points: " .. honor.honor_points
+    if honor.honor_points_max and honor.honor_points_max > 0 then line = line .. "/" .. honor.honor_points_max end
+    say(line)
+  end
+  if honor.this_week_hk or honor.this_week_honor then
+    say("This week: " .. show(honor.this_week_hk) .. " HK, " .. show(honor.this_week_honor) .. " honor")
+  end
+  say("Kills: " .. show(honor.session_hk) .. " this session, " .. show(honor.yesterday_hk) .. " yesterday, "
+    .. show(honor.lifetime_hk) .. " lifetime")
 
   local shown = 0
   if type(record.reputation) == "table" then
@@ -783,12 +814,16 @@ local function slash(message)
       say("saved (" .. reps .. " reputation rows). It reaches the file on /reload or logout.")
       if record.errors then say("Errors: " .. tostring(record.errors)) end
     else
-      say("could not save yet, try again in a moment.")
+      say("could not save - " .. tostring(record))
     end
   elseif command == "" then
     local record = currentRecord()
     if not record then
-      local _, fresh = safeSave("manual")
+      local saved, fresh = safeSave("manual")
+      if not saved then
+        say("could not save - " .. tostring(fresh))
+        return
+      end
       record = fresh
     end
     summary(record)
