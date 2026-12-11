@@ -1,9 +1,9 @@
--- PvP Progression Exporter: saves honor, PvP rank, reputation and PvP tokens to
+-- PvP Progression Exporter: saves honor, reputation, PvP tokens, gear and bags to
 -- SavedVariables (PvPProgressionExporterDB[full name]) so a script can read them
 -- outside the game. Every client call is guarded: this file must never throw.
 
 local ADDON = "PvPProgressionExporter"
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 local MIN_SAVE_INTERVAL = 5   -- seconds between two saves
 local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 
@@ -24,7 +24,7 @@ local BG_FACTIONS = {
 
 local EVENTS = {
   "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_PVP_RANK_CHANGED", "HONOR_CURRENCY_UPDATE",
-  "PLAYER_PVP_KILLS_CHANGED", "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED",
+  "PLAYER_PVP_KILLS_CHANGED", "UPDATE_FACTION", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "BANKFRAME_OPENED",
   "BANKFRAME_CLOSED", "PLAYER_LOGOUT",
 }
 
@@ -362,43 +362,53 @@ local function itemName(id)
   return nil
 end
 
--- Adds the marks found in one container to found[itemId] = { name, count }.
-local function scanContainer(bag, found)
+-- Reads one container slot. Returns id, count, link, name, quality (nil id
+-- for an empty slot) from whichever container API the client has.
+local function readSlot(bag, slot)
   local C = type(C_Container) == "table" and C_Container or nil
-  local getSlots = (C and C.GetContainerNumSlots) or GetContainerNumSlots
   local getInfo = (C and C.GetContainerItemInfo) or GetContainerItemInfo
   local getLink = (C and C.GetContainerItemLink) or GetContainerItemLink
   local getId = (C and C.GetContainerItemID) or GetContainerItemID
 
-  local slots = tonumber(first(getSlots, bag)) or 0
-  for slot = 1, math.min(slots, 400) do
-    local id, count, link, name
-    if type(getInfo) == "function" then
-      local ok, a, b = pcall(getInfo, bag, slot)
-      if ok then
-        if type(a) == "table" then
-          id, count, link, name = tonumber(a.itemID), tonumber(a.stackCount), a.hyperlink, a.itemName
-        elseif a ~= nil then
-          count = tonumber(b) -- old form: texture, count, ...
-        end
+  local id, count, link, name, quality
+  if type(getInfo) == "function" then
+    local ok, a, b, _, d = pcall(getInfo, bag, slot)
+    if ok then
+      if type(a) == "table" then
+        id, count, link, name = tonumber(a.itemID), tonumber(a.stackCount), a.hyperlink, a.itemName
+        quality = tonumber(a.quality)
+      elseif a ~= nil then
+        count, quality = tonumber(b), tonumber(d) -- old form: texture, count, locked, quality, ...
       end
     end
-    if not link then link = first(getLink, bag, slot) end
-    if type(link) ~= "string" then link = nil end
-    if not id then id = tonumber(first(getId, bag, slot)) end
-    if not id and link then id = tonumber(string.match(link, "item:(%d+)")) end
-    if id then
-      if type(name) ~= "string" and link then name = string.match(link, "%[(.-)%]") end
-      if type(name) ~= "string" or name == "" then name = itemName(id) end
-      if isMarkId(id) or isMarkName(name) then
-        local entry = found[id]
-        if not entry then
-          entry = { name = name, count = 0 }
-          found[id] = entry
-        end
-        if not entry.name then entry.name = name end
-        entry.count = entry.count + (count or 1)
+  end
+  if not link then link = first(getLink, bag, slot) end
+  if type(link) ~= "string" then link = nil end
+  if not id then id = tonumber(first(getId, bag, slot)) end
+  if not id and link then id = tonumber(string.match(link, "item:(%d+)")) end
+  if not id then return nil end
+  if type(name) ~= "string" and link then name = string.match(link, "%[(.-)%]") end
+  if type(name) ~= "string" or name == "" then name = itemName(id) end
+  return id, count or 1, link, name, quality
+end
+
+local function containerSlots(bag)
+  local getSlots = (type(C_Container) == "table" and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+  return math.min(tonumber(first(getSlots, bag)) or 0, 400)
+end
+
+-- Adds the marks found in one container to found[itemId] = { name, count }.
+local function scanContainer(bag, found)
+  for slot = 1, containerSlots(bag) do
+    local id, count, _, name = readSlot(bag, slot)
+    if id and (isMarkId(id) or isMarkName(name)) then
+      local entry = found[id]
+      if not entry then
+        entry = { name = name, count = 0 }
+        found[id] = entry
       end
+      if not entry.name then entry.name = name end
+      entry.count = entry.count + count
     end
   end
 end
@@ -491,6 +501,80 @@ local function scanMarks(previous)
   end
   table.sort(list, function(a, b) return a.item_id < b.item_id end)
   return list, bankRead
+end
+
+------------------------------------------------------------------------------
+-- Equipped gear and bag contents
+------------------------------------------------------------------------------
+
+local GEAR_SLOTS = {
+  "Head", "Neck", "Shoulder", "Shirt", "Chest", "Waist", "Legs", "Feet", "Wrist", "Hands",
+  "Finger1", "Finger2", "Trinket1", "Trinket2", "Back", "MainHand", "OffHand", "Ranged", "Tabard",
+}
+
+-- Fills an item row with what the client knows about the item. Fields the
+-- client has not loaded yet stay missing and appear on a later save.
+local function describeItem(row, link)
+  local subject = link or row.item_id
+  if type(link) == "string" then
+    -- "item:id:enchant:gem:..." without the colour codes: enchants and gems for a script
+    row.item_string = string.match(link, "(item:[%-%d:]+)")
+  end
+  local getInfo = (type(C_Item) == "table" and C_Item.GetItemInfo) or GetItemInfo
+  if type(getInfo) == "function" then
+    local ok, name, _, quality, baseLevel, minLevel, itemType, subType, _, equipLoc = pcall(getInfo, subject)
+    if ok and name then
+      if type(row.name) ~= "string" and type(name) == "string" then row.name = name end
+      row.quality = row.quality or tonumber(quality)
+      row.item_level = tonumber(baseLevel)
+      row.required_level = tonumber(minLevel)
+      row.item_type = type(itemType) == "string" and itemType or nil
+      row.item_subtype = type(subType) == "string" and subType or nil
+      row.equip_slot = (type(equipLoc) == "string" and equipLoc ~= "") and equipLoc or nil
+    end
+  end
+  -- The level as shown on the tooltip, where the client can tell it.
+  local detailed = (type(C_Item) == "table" and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+  local shown = tonumber(first(detailed, subject))
+  if shown and shown > 0 then row.item_level = shown end
+  return row
+end
+
+-- One row per equipped item, in slot order. Empty slots are left out.
+local function scanGear()
+  local list = {}
+  for slot, slotName in ipairs(GEAR_SLOTS) do
+    local link = first(GetInventoryItemLink, "player", slot)
+    if type(link) ~= "string" then link = nil end
+    local id = tonumber(first(GetInventoryItemID, "player", slot))
+    if not id and link then id = tonumber(string.match(link, "item:(%d+)")) end
+    if id then
+      local row = { slot = slot, slot_name = slotName, item_id = id }
+      if link then row.name = string.match(link, "%[(.-)%]") end
+      row.quality = tonumber(first(GetInventoryItemQuality, "player", slot))
+      list[#list + 1] = describeItem(row, link)
+    end
+  end
+  return list
+end
+
+-- One row per filled bag slot, plus the total and free slot counts.
+local function scanBags()
+  local list, total, free = {}, 0, 0
+  for _, bag in ipairs(bagContainers()) do
+    local slots = containerSlots(bag)
+    total = total + slots
+    for slot = 1, slots do
+      local id, count, link, name, quality = readSlot(bag, slot)
+      if id then
+        local row = { bag = bag, slot = slot, item_id = id, count = count, name = name, quality = quality }
+        list[#list + 1] = describeItem(row, link)
+      else
+        free = free + 1
+      end
+    end
+  end
+  return list, total, free
 end
 
 ------------------------------------------------------------------------------
@@ -656,6 +740,22 @@ local function save(reason)
     record.marks_bank_updated_at_text = previous.marks_bank_updated_at_text
   end
 
+  ok, a = pcall(scanGear)
+  if ok then
+    record.gear = a
+  else
+    errors[#errors + 1] = "gear: " .. tostring(a)
+    record.gear = previous.gear
+  end
+
+  ok, a, b, c = pcall(scanBags)
+  if ok then
+    record.bags, record.bag_slots, record.bag_slots_free = a, b, c
+  else
+    errors[#errors + 1] = "bags: " .. tostring(a)
+    record.bags, record.bag_slots, record.bag_slots_free = previous.bags, previous.bag_slots, previous.bag_slots_free
+  end
+
   ok, a, b = pcall(scanCurrencies)
   if ok then
     record.currencies, record.currencies_api = a, b
@@ -814,6 +914,22 @@ local function summary(record)
       end
     end
     if #parts > 0 then say("Marks: " .. table.concat(parts, ", ")) end
+  end
+  if type(record.gear) == "table" then
+    local sum, counted = 0, 0
+    for _, row in ipairs(record.gear) do
+      -- shirt and tabard do not count toward the average
+      if type(row) == "table" and type(row.item_level) == "number" and row.slot ~= 4 and row.slot ~= 19 then
+        sum, counted = sum + row.item_level, counted + 1
+      end
+    end
+    local line = "Gear: " .. #record.gear .. " items"
+    if counted > 0 then line = line .. ", average item level " .. string.format("%.1f", sum / counted) end
+    say(line)
+  end
+  if type(record.bags) == "table" then
+    say("Bags: " .. #record.bags .. " stacks, " .. show(record.bag_slots_free) .. " of " .. show(record.bag_slots)
+      .. " slots free")
   end
   if record.errors then say("Errors in the last save: " .. tostring(record.errors)) end
 end

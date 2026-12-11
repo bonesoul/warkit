@@ -3,7 +3,7 @@
 A small World of Warcraft addon for **WoW Forever** that saves your character's PvP progress to a file, so
 tools outside the game can read it and plan your PvP gear progression.
 
-It saves what you spend to get PvP gear:
+It saves what you spend to get PvP gear, and what you already have:
 
 - **Honor**: Honor Points, honorable kills (session, yesterday, lifetime) and everything else the client's
   honor calls return.
@@ -11,9 +11,8 @@ It saves what you spend to get PvP gear:
   Outriders, Darkspear Raiders) and WoW Forever's custom factions.
 - **Marks of Honor**: counts in your bags and bank.
 - **Currencies**: every entry of the currency window.
-
-It does not save gear, bags or quests. [WoW Forever Armory Exporter](https://www.curseforge.com/wow/addons/wfa-armory-exporter)
-covers those, and the two work side by side.
+- **Equipped gear**: the item in every slot, with item level, quality and enchant/gem data.
+- **Bag contents**: every item in your bags, with counts, plus total and free slots.
 
 ## Why
 
@@ -36,8 +35,7 @@ file, works out your progress and builds the page; on later runs it updates the 
 changed.
 
 The skill is written for the usual `WTF\Account\...` layout. On WoW Forever the file is under `Account\...`
-(see below), which the assistant finds by searching the game folder. For equipped gear it can use the
-Armory Exporter's data or a screenshot of your character panel.
+(see below), which the assistant finds by searching the game folder. Equipped gear comes from the same file.
 
 Any other script can read the file too: it is plain, flat Lua.
 
@@ -48,12 +46,12 @@ Any other script can read the file too: it is plain, flat Lua.
 
 ## Commands
 
-- `/ppe` prints a short summary: title, Honor Points, kills, battleground reputations, marks.
+- `/ppe` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
 - `/ppe dump` saves now, without waiting for the next event.
 
 `/pvpexport` works in place of `/ppe`.
 
-The addon also saves by itself on login, on honor, reputation and bag changes, when the bank opens and on
+The addon also saves by itself on login, on honor, reputation, gear and bag changes, when the bank opens and on
 logout, at most once every 5 seconds.
 
 ## Where the data is
@@ -80,6 +78,9 @@ PvPProgressionExporterDB = {
     reputation_api = "C_Reputation.GetFactionDataByIndex",
     marks = { { item_id, name, bags, bank, api_count, api_count_with_bank }, ... },
     marks_bank_updated_at = 1765500000, marks_bank_updated_at_text = "...",
+    gear = { { slot, slot_name, item_id, name, quality, item_level, item_string, equip_slot, ... }, ... },
+    bags = { { bag, slot, item_id, name, count, quality, item_level, item_string, ... }, ... },
+    bag_slots = 80, bag_slots_free = 12,
     currencies = { { name, currencyID, quantity, maxQuantity, isHeader, ... }, ... },
     currencies_api = "C_CurrencyInfo.GetCurrencyListInfo",
     events_registered = "PLAYER_LOGIN,...", errors = nil,
@@ -100,6 +101,11 @@ PvPProgressionExporterDB = {
   read only while the bank window is open; until the first visit it is missing, and afterwards it keeps the last
   value seen (`marks_bank_updated_at` says when). `api_count` and `api_count_with_bank` are the client's own
   item counter, as a cross-check.
+- `gear` has one row per equipped item in slot order (1 Head ... 19 Tabard); empty slots are left out. `bags`
+  has one row per filled bag slot. `item_string` is the item link without colour codes (`item:id:enchant:...`),
+  which carries enchants and gems. `quality` is the client's number (0 poor ... 4 epic, 5 legendary).
+  Details the client has not loaded yet (`item_level`, `item_type`, ...) can be missing right after login and
+  appear on a later save. Bank contents are not saved, only the bank's mark counts.
 - `errors` is set when one part failed to read; that part then keeps its previous data.
 
 ## Repository layout

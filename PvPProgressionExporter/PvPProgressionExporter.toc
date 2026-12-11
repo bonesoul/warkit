@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: PvP Progression Exporter
-## Notes: Saves honor, reputation, Marks of Honor and currencies to SavedVariables so outside tools can plan your PvP gear progression.
+## Notes: Saves honor, reputation, Marks of Honor, currencies, gear and bags to SavedVariables so outside tools can plan your PvP gear progression.
 ## Author: Huseyin Uslu
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: PvPProgressionExporterDB
 ## X-Curse-Project-ID: 1868474
 
