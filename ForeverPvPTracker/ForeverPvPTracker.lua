@@ -1,9 +1,9 @@
 -- ForeverPvPTracker: saves honor, PvP rank, reputation and PvP tokens to
--- SavedVariables (ForeverPvPTrackerDB[realm][name]) so a script can read them
+-- SavedVariables (ForeverPvPTrackerDB[full name]) so a script can read them
 -- outside the game. Every client call is guarded: this file must never throw.
 
 local ADDON = "ForeverPvPTracker"
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 local MIN_SAVE_INTERVAL = 5   -- seconds between two saves
 local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 
@@ -568,31 +568,73 @@ end
 -- Saving
 ------------------------------------------------------------------------------
 
+local function text(value)
+  if type(value) == "string" and value ~= "" then return value end
+  return nil
+end
+
+-- On WoW Forever a character has a name and a surname; the surname is the
+-- second value of UnitFullName (the client reports no realm name at all).
+local function surname()
+  if type(UnitFullName) ~= "function" then return nil end
+  local ok, _, second = pcall(UnitFullName, "player")
+  if ok then return text(second) end
+  return nil
+end
+
+-- Versions before 0.2.0 saved DB[realm][name]. Those records move up to
+-- DB[full name], and the realm level goes away.
+local function migrate(name, key)
+  local moved = {}
+  for oldKey, group in pairs(ForeverPvPTrackerDB) do
+    if type(group) == "table" and group.updated_at == nil and group.name == nil then
+      moved[#moved + 1] = oldKey
+    end
+  end
+  for _, oldKey in ipairs(moved) do
+    local group = ForeverPvPTrackerDB[oldKey]
+    ForeverPvPTrackerDB[oldKey] = nil
+    for oldName, record in pairs(group) do
+      if type(record) == "table" and type(oldName) == "string" then
+        local newKey = oldName == name and key or text(record.full_name) or oldName
+        local existing = ForeverPvPTrackerDB[newKey]
+        local newer = type(existing) ~= "table" or type(existing.updated_at) ~= "number"
+          or (tonumber(record.updated_at) or 0) > existing.updated_at
+        if newer then
+          record.realm, record.realm_sources = nil, nil
+          ForeverPvPTrackerDB[newKey] = record
+        end
+      end
+    end
+  end
+end
+
+-- Returns the saved record (or nil), its key (the full name), name, surname.
 local function currentRecord()
   local name = first(UnitName, "player")
   if type(name) ~= "string" or name == "" then return nil end
-  local realm = first(GetRealmName)
-  if type(realm) ~= "string" or realm == "" then realm = first(GetNormalizedRealmName) end
-  if type(realm) ~= "string" or realm == "" then realm = "Unknown" end
-  if type(ForeverPvPTrackerDB) ~= "table" then return nil, realm, name end
-  local byRealm = ForeverPvPTrackerDB[realm]
-  if type(byRealm) ~= "table" then return nil, realm, name end
-  local record = byRealm[name]
-  if type(record) ~= "table" then return nil, realm, name end
-  return record, realm, name
+  local last = surname()
+  local key = last and (name .. " " .. last) or name
+  if type(ForeverPvPTrackerDB) ~= "table" then return nil, key, name, last end
+  pcall(migrate, name, key)
+  local record = ForeverPvPTrackerDB[key]
+  if type(record) ~= "table" then return nil, key, name, last end
+  return record, key, name, last
 end
 
 local function save(reason)
-  local previous, realm, name = currentRecord()
-  if not realm or not name then return false, "the character name is not available yet" end
+  local previous, key, name, last = currentRecord()
+  if not key or not name then return false, "the character name is not available yet" end
   previous = previous or {}
 
   local errors = {}
   local record = {
     addon_version = VERSION,
     reason = reason,
-    realm = realm,
     name = name,
+    surname = last,
+    full_name = key,
+    guid = text(first(UnitGUID, "player")),
     updated_at = tonumber(first(time)),
     updated_at_text = first(date, "%Y-%m-%d %H:%M:%S"),
   }
@@ -665,8 +707,7 @@ local function save(reason)
   record.errors = #errors > 0 and table.concat(errors, " | ") or nil
 
   if type(ForeverPvPTrackerDB) ~= "table" then ForeverPvPTrackerDB = {} end
-  if type(ForeverPvPTrackerDB[realm]) ~= "table" then ForeverPvPTrackerDB[realm] = {} end
-  ForeverPvPTrackerDB[realm][name] = record
+  ForeverPvPTrackerDB[key] = record
   lastSave = now()
   return true, record
 end
@@ -744,7 +785,7 @@ local function summary(record)
     return
   end
   local honor = type(record.honor) == "table" and record.honor or {}
-  say(show(record.name) .. " - " .. show(record.realm) .. ", saved " .. show(record.updated_at_text))
+  say(show(record.full_name or record.name) .. ", saved " .. show(record.updated_at_text))
 
   -- Only what this client reports is shown.
   if honor.rank_name or honor.rank_number then
