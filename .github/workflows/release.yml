@@ -3,9 +3,13 @@ name: Release
 # Runs only when something lands on master (i.e. develop is merged/pushed to master).
 # The version comes from "## Version:" in the TOC. If a release for that version
 # already exists, the run is skipped - bump the TOC version to publish a new one.
+#
+# It can also be started by hand (Actions > Release > Run workflow) to retry the
+# CurseForge upload for a version whose GitHub release already exists.
 on:
   push:
     branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -41,9 +45,16 @@ jobs:
 
           tag="v$version"
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "::warning::Tag $tag already exists - nothing released. Bump '## Version:' in $toc to publish."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::notice::Tag $tag already exists - retrying the CurseForge upload only."
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::Tag $tag already exists - nothing released. Bump '## Version:' in $toc to publish."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -72,7 +83,7 @@ jobs:
           path: ${{ steps.meta.outputs.zip }}
 
       - name: Create GitHub release
-        if: steps.meta.outputs.skip == 'false'
+        if: steps.meta.outputs.skip == 'false' && steps.meta.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -120,9 +131,14 @@ jobs:
           metadata="$(jq -n --arg name "$VERSION" --arg log "${changelog:-Release $VERSION}" --argjson gv "$version_id" \
             '{displayName: $name, changelog: $log, changelogType: "markdown", releaseType: "release", gameVersions: [$gv]}')"
 
-          curl -fsS -H "X-Api-Token: $CF_API_TOKEN" \
+          # The response body is printed either way: on a refusal it says why.
+          code="$(curl -sS -o cf-response.txt -w '%{http_code}' -H "X-Api-Token: $CF_API_TOKEN" \
             -F "metadata=$metadata" \
             -F "file=@$ZIP" \
-            "https://wow.curseforge.com/api/projects/$PROJECT_ID/upload-file"
-          echo
+            "https://wow.curseforge.com/api/projects/$PROJECT_ID/upload-file")"
+          head -c 2000 cf-response.txt; echo
+          if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+            echo "::error::CurseForge refused the upload to project $PROJECT_ID (HTTP $code)."
+            exit 1
+          fi
           echo "Uploaded $ZIP to CurseForge project $PROJECT_ID."
