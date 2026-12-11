@@ -1,0 +1,128 @@
+name: Release
+
+# Runs only when something lands on master (i.e. develop is merged/pushed to master).
+# The version comes from "## Version:" in the TOC. If a release for that version
+# already exists, the run is skipped - bump the TOC version to publish a new one.
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  ADDON: PvPProgressionExporter
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags are needed to detect an existing release
+
+      - name: Read version from TOC
+        id: meta
+        run: |
+          toc="$ADDON/$ADDON.toc"
+          field() { grep -m1 -i "^## *$1:" "$toc" | cut -d: -f2- | tr -d '\r' | xargs || true; }
+
+          version="$(field Version)"
+          interface="$(field Interface | cut -d, -f1 | xargs)"
+          project_id="$(field X-Curse-Project-ID)"
+
+          if [ -z "$version" ]; then
+            echo "::error::No '## Version:' found in $toc"; exit 1
+          fi
+
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::warning::Tag $tag already exists - nothing released. Bump '## Version:' in $toc to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "interface=$interface"
+            echo "project_id=$project_id"
+            echo "zip=dist/$ADDON-$version.zip"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build zip
+        if: steps.meta.outputs.skip == 'false'
+        run: |
+          mkdir -p "dist/$ADDON"
+          cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" README.md "dist/$ADDON/"
+          if [ -f LICENSE ]; then cp LICENSE "dist/$ADDON/"; fi
+          (cd dist && zip -r "$ADDON-${{ steps.meta.outputs.version }}.zip" "$ADDON")
+          unzip -l "${{ steps.meta.outputs.zip }}"
+
+      - name: Upload build artifact
+        if: steps.meta.outputs.skip == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ADDON }}-${{ steps.meta.outputs.version }}
+          path: ${{ steps.meta.outputs.zip }}
+
+      - name: Create GitHub release
+        if: steps.meta.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.meta.outputs.zip }}" \
+            --target "$GITHUB_SHA" \
+            --title "${{ steps.meta.outputs.tag }}" \
+            --generate-notes
+
+      # Needs: repo secret CF_API_TOKEN (https://legacy.curseforge.com/account/api-tokens)
+      # and "## X-Curse-Project-ID: <id>" in the TOC. Skipped when either is missing.
+      # Optional repo variable CF_GAME_VERSION overrides the game version name
+      # that is otherwise derived from the TOC interface (16001 -> 1.60.1).
+      - name: Upload to CurseForge
+        if: steps.meta.outputs.skip == 'false'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_GAME_VERSION: ${{ vars.CF_GAME_VERSION }}
+          PROJECT_ID: ${{ steps.meta.outputs.project_id }}
+          INTERFACE: ${{ steps.meta.outputs.interface }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ZIP: ${{ steps.meta.outputs.zip }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$CF_API_TOKEN" ] || [ -z "$PROJECT_ID" ]; then
+            echo "::notice::CurseForge upload skipped (CF_API_TOKEN secret or X-Curse-Project-ID missing)."
+            exit 0
+          fi
+
+          game_version="$CF_GAME_VERSION"
+          if [ -z "$game_version" ]; then
+            game_version="$((INTERFACE / 10000)).$((INTERFACE % 10000 / 100)).$((INTERFACE % 100))"
+          fi
+
+          versions="$(curl -fsS -H "X-Api-Token: $CF_API_TOKEN" https://wow.curseforge.com/api/game/wow/versions || curl -fsS -H "X-Api-Token: $CF_API_TOKEN" https://wow.curseforge.com/api/game/versions)"
+          version_id="$(jq -r --arg n "$game_version" '[.[] | select(.name == $n)][0].id // empty' <<<"$versions")"
+          if [ -z "$version_id" ]; then
+            echo "::error::CurseForge has no game version named '$game_version'. Set the CF_GAME_VERSION repo variable to one of the names below."
+            jq -r '.[].name' <<<"$versions" | sort -V | tail -n 40
+            exit 1
+          fi
+          echo "CurseForge game version: $game_version (id $version_id)"
+
+          changelog="$(gh release view "$TAG" --json body -q .body || true)"
+          metadata="$(jq -n --arg name "$VERSION" --arg log "${changelog:-Release $VERSION}" --argjson gv "$version_id" \
+            '{displayName: $name, changelog: $log, changelogType: "markdown", releaseType: "release", gameVersions: [$gv]}')"
+
+          curl -fsS -H "X-Api-Token: $CF_API_TOKEN" \
+            -F "metadata=$metadata" \
+            -F "file=@$ZIP" \
+            "https://wow.curseforge.com/api/projects/$PROJECT_ID/upload-file"
+          echo
+          echo "Uploaded $ZIP to CurseForge project $PROJECT_ID."

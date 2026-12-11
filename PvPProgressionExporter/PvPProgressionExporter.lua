@@ -1,9 +1,9 @@
--- ForeverPvPTracker: saves honor, PvP rank, reputation and PvP tokens to
--- SavedVariables (ForeverPvPTrackerDB[full name]) so a script can read them
+-- PvP Progression Exporter: saves honor, PvP rank, reputation and PvP tokens to
+-- SavedVariables (PvPProgressionExporterDB[full name]) so a script can read them
 -- outside the game. Every client call is guarded: this file must never throw.
 
-local ADDON = "ForeverPvPTracker"
-local VERSION = "0.2.0"
+local ADDON = "PvPProgressionExporter"
+local VERSION = "1.0.0"
 local MIN_SAVE_INTERVAL = 5   -- seconds between two saves
 local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 
@@ -15,7 +15,7 @@ local MARK_NAME_PATTERNS = { "mark of honor" }
 local HONOR_CURRENCY_ID = 1792
 local HONOR_CURRENCY_NAME = "Honor Points"
 
--- Battleground factions for the /fpt summary: faction id -> English name.
+-- Battleground factions for the /ppe summary: faction id -> English name.
 local BG_FACTIONS = {
   [729] = "Frostwolf Clan", [510] = "The Defilers", [889] = "Warsong Outriders",
   [2798] = "Darkspear Raiders", -- WoW Forever's own battleground faction
@@ -47,7 +47,7 @@ local function now()
 end
 
 local function say(text)
-  local line = "|cff33ff99FPT|r: " .. tostring(text)
+  local line = "|cff33ff99PvP Export|r: " .. tostring(text)
   if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
     pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, line)
   elseif type(print) == "function" then
@@ -582,42 +582,14 @@ local function surname()
   return nil
 end
 
--- Versions before 0.2.0 saved DB[realm][name]. Those records move up to
--- DB[full name], and the realm level goes away.
-local function migrate(name, key)
-  local moved = {}
-  for oldKey, group in pairs(ForeverPvPTrackerDB) do
-    if type(group) == "table" and group.updated_at == nil and group.name == nil then
-      moved[#moved + 1] = oldKey
-    end
-  end
-  for _, oldKey in ipairs(moved) do
-    local group = ForeverPvPTrackerDB[oldKey]
-    ForeverPvPTrackerDB[oldKey] = nil
-    for oldName, record in pairs(group) do
-      if type(record) == "table" and type(oldName) == "string" then
-        local newKey = oldName == name and key or text(record.full_name) or oldName
-        local existing = ForeverPvPTrackerDB[newKey]
-        local newer = type(existing) ~= "table" or type(existing.updated_at) ~= "number"
-          or (tonumber(record.updated_at) or 0) > existing.updated_at
-        if newer then
-          record.realm, record.realm_sources = nil, nil
-          ForeverPvPTrackerDB[newKey] = record
-        end
-      end
-    end
-  end
-end
-
 -- Returns the saved record (or nil), its key (the full name), name, surname.
 local function currentRecord()
   local name = first(UnitName, "player")
   if type(name) ~= "string" or name == "" then return nil end
   local last = surname()
   local key = last and (name .. " " .. last) or name
-  if type(ForeverPvPTrackerDB) ~= "table" then return nil, key, name, last end
-  pcall(migrate, name, key)
-  local record = ForeverPvPTrackerDB[key]
+  if type(PvPProgressionExporterDB) ~= "table" then return nil, key, name, last end
+  local record = PvPProgressionExporterDB[key]
   if type(record) ~= "table" then return nil, key, name, last end
   return record, key, name, last
 end
@@ -706,8 +678,8 @@ local function save(reason)
   record.events_registered = table.concat(registered, ",")
   record.errors = #errors > 0 and table.concat(errors, " | ") or nil
 
-  if type(ForeverPvPTrackerDB) ~= "table" then ForeverPvPTrackerDB = {} end
-  ForeverPvPTrackerDB[key] = record
+  if type(PvPProgressionExporterDB) ~= "table" then PvPProgressionExporterDB = {} end
+  PvPProgressionExporterDB[key] = record
   lastSave = now()
   return true, record
 end
@@ -771,7 +743,7 @@ for _, event in ipairs(EVENTS) do
 end
 
 ------------------------------------------------------------------------------
--- /fpt
+-- /ppe
 ------------------------------------------------------------------------------
 
 local function show(value)
@@ -869,14 +841,15 @@ local function slash(message)
     end
     summary(record)
   else
-    say("/fpt - summary; /fpt dump - save now.")
+    say("/ppe - summary; /ppe dump - save now. /pvpexport works too.")
   end
 end
 
-SLASH_FOREVERPVPTRACKER1 = "/fpt"
+SLASH_PVPPROGRESSIONEXPORTER1 = "/ppe"
+SLASH_PVPPROGRESSIONEXPORTER2 = "/pvpexport"
 -- Only our own key is added: SlashCmdList itself is never replaced.
 if type(SlashCmdList) == "table" then
-  SlashCmdList.FOREVERPVPTRACKER = function(message)
+  SlashCmdList.PVPPROGRESSIONEXPORTER = function(message)
     local ok, err = pcall(slash, message)
     if not ok then say("error: " .. tostring(err)) end
   end

@@ -1,0 +1,2 @@
+# build output - release zips are produced by GitHub Actions, not committed
+dist/
