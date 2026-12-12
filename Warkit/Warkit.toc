@@ -2,7 +2,7 @@
 ## Title: Warkit
 ## Notes: Your PvP gear plan in game: every honor, reputation and quest reward you can use, its price and what you still need (/warkit). Also saves your PvP progress to SavedVariables for outside tools.
 ## Author: Bonesoul
-## Version: 1.4.0
+## Version: 1.5.0
 ## SavedVariables: WarkitDB, WarkitSettings
 ## IconTexture: Interface\AddOns\Warkit\icon
 ## AddonCompartmentFunc: Warkit_OnAddonCompartmentClick

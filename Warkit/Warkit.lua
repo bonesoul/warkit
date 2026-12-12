@@ -3,7 +3,7 @@
 -- outside the game. Every client call is guarded: this file must never throw.
 
 local ADDON = "Warkit"
-local VERSION = "1.4.0"
+local VERSION = "1.5.0"
 local MIN_SAVE_INTERVAL = 5   -- seconds between two saves
 local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 

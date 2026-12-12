@@ -3,6 +3,46 @@
 What changed in each version of Warkit, newest first. The same list is shown in game on the window's Changelog
 tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
+## 1.5.0 - 2026-12-13
+
+### New
+
+- The Paths list has a "Ready to buy" entry on top: every reward you have the rank, the standing, the honor,
+  the marks and the gold for right now, each with its vendor. Gear is listed only when it beats what you wear;
+  tabards, mounts and battle standards are listed until you own them.
+- The Paths list has a "Gurubashi Arena" entry beside the four battlegrounds: what the arena's treasure chest
+  holds and what its quest gives, with the steps to each. Arena Master, Arena Grand Master and the four arena
+  bracers are new in the reward data.
+- More rank rewards, each under its rank on the Paths tab with its vendor and price: the two tabards of each
+  side (rank 1 and rank 6), the Greater Insignia (rank 2), the Battle Standard (rank 7) and the four mounts
+  of each side (rank 11).
+- The battle tabards of the Darkspear Islands, Darkspear Battle Tabard and Theramore Battle Tabard, with the
+  quest that gives them.
+- More Darkspear Islands rewards. Many of them had only a name in the reward data, so they never showed as an
+  upgrade; they now have their price, standing and item level. Three Alliance rewards are new: Theramore
+  Signet, Militant's Band and Seal of the Expedition.
+- The Horde hunter's rare helm, Premier Chain Headguard, was missing. It is listed now, and its epic upgrade
+  names it as the piece to hold.
+
+### Changed
+
+- A gear slot on the Paths tab shows every upgrade. It used to show the six with the highest item level and
+  count the rest as "smaller upgrades left out".
+- "Ready to buy" in the bottom line of the window and on the Overview tab counts every reward you can buy
+  now. It used to count one per gear slot, so a tabard or a mount was never counted.
+- The Paths list has four parts: Buy Now, Gear Slots, Battlegrounds & Arena, and Ranks & Rewards.
+- A tabard reads "Tabard" and a mount reads "Mount" where an item level stood.
+- A rank reward that an officer's vendor sells names the vendor: the rank 3 cloaks, the rank 4 neck pieces
+  and the new rank rewards.
+- A vendor's map pin is where the game's own data puts the vendor, so it can be a little off from where it
+  was.
+
+### Fixed
+
+- A battleground reward sold to both sides showed one side's vendor and asked for that side's standing, so a
+  Horde character could be sent to the Alliance's supply officer. Each side now sees its own vendor and its
+  own faction.
+
 ## 1.4.0 - 2026-12-12
 
 ### New

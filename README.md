@@ -59,8 +59,10 @@ buy now, what to save for and where to farm it. The skill file that tells them h
   the world map.
 - **Only what you can use.** Gear for your class, armor type and faction, and only when it beats what you have
   equipped. Both factions and every class are covered.
-- **Plan by battleground or by rank.** See what a battleground's vendor and quests give, or what the next rank
-  unlocks.
+- **Plan by battleground or by rank.** See what a battleground's vendor and quests give, what the Gurubashi
+  Arena gives, or what the next rank unlocks.
+- **See what you can buy now.** One list of every reward you already have the rank, standing, honor, marks and
+  gold for.
 - **Your PvP progress on one page.** Rank and Rank Points, honor, Marks of Honor and your standing with the four
   battleground factions.
 - **Ready for your AI assistant.** Your progress, gear and bags are saved to a plain file on their own, and a
