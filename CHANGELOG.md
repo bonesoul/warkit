@@ -20,6 +20,11 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on
   the grip brings back the usual size.
 
+- Quest rewards know whether you already did the quest, as the game itself tells it. On the Paths tab a quest
+  card says "Completed" in green, "In your quest log" in orange, or stays blue when you have not started it.
+  A reward whose quest you already completed shows "Quest done" in grey on every tab and is no longer counted
+  as a quest reward waiting for you, since a quest gives its reward only once.
+
 ### Changed
 
 - The Gear tab is gone: the Paths tab does its job, and the window now opens on it.

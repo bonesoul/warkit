@@ -314,20 +314,29 @@ local function goldText(copper)
   return silver .. coin("SilverIcon")
 end
 
--- The quest that rewards an item for this character: some rewards come from
--- one quest per side.
+-- The quest that rewards an item for this character, and its number: some
+-- rewards come from one quest per side.
 local function questOf(item, data, state)
   local quests = data.quests
-  if type(quests) ~= "table" then return nil end
+  if type(quests) ~= "table" then return nil, item.quest end
   if type(item.quests) == "table" then
     for _, id in ipairs(item.quests) do
       local quest = quests[id]
       if quest and (not quest.side or quest.side == "" or not state.side or quest.side == state.side) then
-        return quest
+        return quest, id
       end
     end
   end
-  return item.quest and quests[item.quest] or nil
+  return item.quest and quests[item.quest] or nil, item.quest
+end
+
+-- Where the character is with a quest, as the game tells it: "done" when it
+-- is flagged completed, "log" when it is in the quest log, else nil.
+local function questState(id)
+  if not id then return nil end
+  if api("C_QuestLog", "IsQuestFlaggedCompleted", id) == true or api(nil, "IsQuestFlaggedCompleted", id) == true then return "done" end
+  if api("C_QuestLog", "IsOnQuest", id) == true then return "log" end
+  return nil
 end
 
 -- Where an item comes from, as one short line.
@@ -415,9 +424,13 @@ local function assess(item, data, state)
     end
   end
   local faction, standing = item.faction, item.standing
-  if item.src == "quest" and not standing then
-    local quest = questOf(item, data, state)
-    if quest then faction, standing = quest.faction, quest.standing end
+  -- A quest gives its reward once: when it is already completed, the reward
+  -- can no longer be had from it.
+  local questDone = false
+  if item.src == "quest" then
+    local quest, questID = questOf(item, data, state)
+    if quest and not standing then faction, standing = quest.faction, quest.standing end
+    questDone = questState(questID) == "done"
   end
   if faction and standing then
     local have = standingWith(state, faction)
@@ -449,13 +462,15 @@ local function assess(item, data, state)
     unknown = unknown,
     ready = #needs == 0 and not unknown,
     progress = progress,
+    questDone = questDone,
   }
 end
 
 -- 1 ready to buy, 2 quest reward, 3 still saving for it, 4 affordable but the
--- required standing is not known.
+-- required standing is not known, 5 the reward of a quest already completed.
 local function orderOf(entry)
   local a = entry.a
+  if a.questDone then return 5 end
   if a.ready then return entry.item.src == "quest" and 2 or 1 end
   if not a.need and a.unknown then return 4 end
   return 3
@@ -546,10 +561,12 @@ end
 local BAR_COLOURS = {
   quest = { 0.2, 0.5, 0.85 }, ready = { 0.2, 0.7, 0.2 }, check = { 0.8, 0.68, 0.1 },
   low = { 0.8, 0.22, 0.15 }, mid = { 0.85, 0.5, 0.1 }, high = { 0.8, 0.7, 0.1 },
+  past = { 0.42, 0.42, 0.42 },
 }
 local function statusOf(entry)
   if not entry then return "Best", 0.5, 0.5, 0.5, 0, nil end
   local a = entry.a
+  if a.questDone then return "Quest done", 0.6, 0.6, 0.6, 1, BAR_COLOURS.past end
   if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
   if a.ready then return "Ready", 0.25, 1, 0.25, 1, BAR_COLOURS.ready end
   if not a.need and a.unknown then return "Check", 1, 0.82, 0, 1, BAR_COLOURS.check end
@@ -1271,7 +1288,9 @@ local function showDetail(detail, entry)
   detail.level:SetText(entry.slot.label .. DOT .. "Item level " .. entry.item.ilvl .. "  |cff40ff40(+" .. entry.delta .. ")|r")
   detail.source:SetText(tostring(a.source or ""))
   detail.price.value:SetText(tostring(a.cost))
-  if a.need then
+  if a.questDone then
+    detail.need.value:SetText("|cff9a9a9ayou already completed its quest|r")
+  elseif a.need then
     detail.need.value:SetText("|cffff6060" .. a.need .. (a.unknown and ", standing not known" or "") .. "|r")
   elseif a.unknown then
     detail.need.value:SetText("|cffffd100the required standing is not known|r")
@@ -1280,8 +1299,11 @@ local function showDetail(detail, entry)
   else
     detail.need.value:SetText("|cff40ff40nothing - ready to get now|r")
   end
-  detail.bar:SetValue(a.ready and 1 or a.progress)
-  if a.ready then
+  detail.bar:SetValue((a.ready or a.questDone) and 1 or a.progress)
+  if a.questDone then
+    detail.bar:SetStatusBarColor(BAR_COLOURS.past[1], BAR_COLOURS.past[2], BAR_COLOURS.past[3])
+    detail.bar.text:SetText("Quest already completed")
+  elseif a.ready then
     detail.bar:SetStatusBarColor(0.2, 0.7, 0.2)
     detail.bar.text:SetText(quest and "Quest reward" or "Ready")
   else
@@ -1316,6 +1338,8 @@ local function showBoardBar(bar, entry)
     bar.text:SetText(text .. " of the price")
   elseif text == "Quest" then
     bar.text:SetText("Quest reward")
+  elseif text == "Quest done" then
+    bar.text:SetText("Quest already completed")
   else
     bar.text:SetText(text)
   end
@@ -2010,6 +2034,7 @@ local function buildGuidePage(page)
     { "|cff66c7ffQuest|r", "a quest reward", 1, BAR_COLOURS.quest },
     { "|cffff7358A percentage|r", "how much of the price you hold", 0.5, BAR_COLOURS.mid },
     { "|cffffd100Check|r", "affordable, required standing not known", 1, BAR_COLOURS.check },
+    { "|cff999999Quest done|r", "you already completed its quest", 1, BAR_COLOURS.past },
     { "|cff808080Best|r", "nothing from PvP beats what you wear" },
   }) do
     local row = statRow(left, PANE_WIDTH, index, spec[1])
@@ -2017,7 +2042,7 @@ local function buildGuidePage(page)
     row.value:SetText(spec[2])
     setBar(rowBar(row, 12, PANE_WIDTH - 24, 1, 3), spec[3], spec[4])
   end
-  y = y + 5 * STAT_ROW_HEIGHT + SECTION_GAP
+  y = y + 6 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "The Tabs")
   for index, spec in ipairs({
@@ -2504,8 +2529,8 @@ do
     return (string.gsub(text, "(%a)(%a*)", function(first, rest) return string.upper(first) .. rest end))
   end
 
-  local function sub(kind, detail)
-    return "|cffffd100" .. kind .. "|r" .. (detail and detail ~= "" and ("  |cffa89c88" .. detail .. "|r") or "")
+  local function sub(kind, detail, colour)
+    return "|cff" .. (colour or "ffd100") .. kind .. "|r" .. (detail and detail ~= "" and ("  |cffa89c88" .. detail .. "|r") or "")
   end
 
   -- How far a count is: done, started or still to do.
@@ -2557,7 +2582,8 @@ do
       })
     end
 
-    local quest = item.src == "quest" and questOf(item, data, state) or nil
+    local quest, questID
+    if item.src == "quest" then quest, questID = questOf(item, data, state) end
     local faction, standing = item.faction, item.standing
     if quest and not standing then faction, standing = quest.faction, quest.standing end
     if faction and standing then
@@ -2645,10 +2671,18 @@ do
     end
     local where = item.bg and BG_NAMES[item.bg] or nil
     if item.src == "quest" then
+      -- The game tells whether the quest is completed or in the quest log.
+      local at = questState(questID)
       add({
-        title = quest and quest.name or ("Quest " .. tostring(item.quest)), sub = sub("Quest", where),
-        state = "open", atlas = "QuestNormal", icon = TAB_ICONS.guide,
-        tip = quest and quest.name or "Quest", tipMore = "The reward of a quest" .. (where and (" in " .. where) or "") .. ".",
+        title = quest and quest.name or ("Quest " .. tostring(questID)),
+        sub = sub(at == "done" and "Completed" or at == "log" and "In your quest log" or "Quest", where,
+          at == "done" and "4dc74d" or at == "log" and "f29919" or nil),
+        state = at == "done" and "done" or at == "log" and "part" or "open", share = at == "done" and 1 or 0,
+        atlas = at == "done" and "QuestTurnin" or "QuestNormal", icon = TAB_ICONS.guide,
+        tip = quest and quest.name or "Quest",
+        tipMore = "The reward of a quest" .. (where and (" in " .. where) or "") .. ". "
+          .. (at == "done" and "You already completed it: a quest gives its reward only once."
+            or at == "log" and "It is in your quest log." or "You have not done it yet."),
       })
     elseif item.src == "rep" then
       local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
@@ -2675,6 +2709,7 @@ do
   -- The state of a reward as a whole, from its status on the other tabs.
   local function rewardState(entry)
     local a = entry.a
+    if a.questDone then return "todo" end
     if a.ready then return entry.item.src == "quest" and "open" or "done" end
     if not a.need and a.unknown then return "open" end
     return (tonumber(a.progress) or 0) > 0 and "part" or "todo"
