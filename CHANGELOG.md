@@ -56,7 +56,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   Points, the next rank's rewards, your progress and Marks of Honor), and beside it your standing with the four
   battleground factions and your gear in short. A click on a battleground opens its rewards on the Paths tab.
 - The Guide tab is now the About tab: the addon's version, author and source, the guild it comes from with its
-  website, the commands, where the data comes from, and how assistants such as GrokBot, Claude Duet and ChatGPT
+  website, the commands, the sources of the data in a list with their icons (AllTheThings, wago.tools and
+  wowtrack.gg), and how assistants such as GrokBot, Claude Duet and ChatGPT
   dots can use your saved data, which Warkit also saves on its own when your progress changes or the window
   opens. An address can
   be copied: click it and press Ctrl+C.

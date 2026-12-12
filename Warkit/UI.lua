@@ -1590,11 +1590,22 @@ local function buildAboutPage(page)
     return measured and type(high) == "number" and high > 10 and math.ceil(high) or guess
   end
 
+  -- Where the data comes from, each source with its own icon.
   _, y = headerAt(right, y, "The Data")
-  local text = paragraph(right, y + 2, "Reward lists come from AllTheThings; item facts, gold prices and required standings from the game's own tables"
-    .. (type(data) == "table" and data.build and (", build " .. tostring(data.build)) or "")
-    .. ". Prices can change with a game update: the vendor is the final word.")
-  y = y + tall(text, 54) + SECTION_GAP + 6
+  for index, spec in ipairs({
+    { "att", "AllTheThings", "reward lists, honor and mark prices, quests and vendors" },
+    { "wago", "wago.tools", "the game's own tables: item facts, gold prices, standings" },
+    { "wowtrack", "wowtrack.gg", "the author's PvP and PvE tracker, tools and guides" },
+  }) do
+    row = statRow(right, PANE_WIDTH, index, "|T" .. ABOUT.art .. spec[1] .. ":14:14:0:0|t  " .. spec[2])
+    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
+    row.value:SetText(spec[3])
+  end
+  y = y + 3 * STAT_ROW_HEIGHT + 8
+  local text = paragraph(right, y, "Your own progress is read from the game as you play. The reward data is of "
+    .. (type(data) == "table" and data.build and ("game build " .. tostring(data.build)) or "one game build")
+    .. ": prices can change with a game update, and the vendor is the final word.")
+  y = y + tall(text, 36) + SECTION_GAP + 6
 
   -- The saved file, and how an assistant gets it.
   _, y = headerAt(right, y, "Your Data and AI Assistants")
