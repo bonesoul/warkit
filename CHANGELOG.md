@@ -44,7 +44,11 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 ### Changed
 
-- The Gear tab is gone: the Paths tab does its job, and the window now opens on it.
+- The Gear tab is gone: the Paths tab does its job.
+- The window opens on a new Overview tab. It has what was on the left of Honor & Rank (your rank and Rank
+  Points, the next rank's rewards, your progress and Marks of Honor), and beside it the upgrades to go for next,
+  your standing with the four battleground factions, and your gear in short.
+- Honor & Rank now shows the ladder of ranks on the left and the chosen rank's rewards on the right.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
   `/warkit summary`.

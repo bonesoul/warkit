@@ -1114,9 +1114,10 @@ local PANE_WIDTH = 450                     -- room is left beside a pane for a s
 local PANE_RIGHT = BODY_WIDTH / 2 + 12     -- where the right pane starts
 local SECTION_GAP = 10
 
-local TAB_ORDER = { "paths", "all", "rank", "rep", "guide", "changes", "settings" }
-local TAB_TITLES = { paths = "Paths", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", changes = "Changelog", settings = "Settings" }
+local TAB_ORDER = { "home", "paths", "all", "rank", "rep", "guide", "changes", "settings" }
+local TAB_TITLES = { home = "Overview", paths = "Paths", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", changes = "Changelog", settings = "Settings" }
 local TAB_ICONS = {
+  home = "Interface\\Icons\\INV_Misc_Rune_01",
   all = "Interface\\Icons\\INV_Misc_Bag_10",
   paths = "Interface\\Icons\\INV_Misc_Map_01",
   rank = "Interface\\Icons\\INV_BannerPVP_01",
@@ -1130,7 +1131,7 @@ local window
 local ui = { suffix = "" } -- widgets of the frame itself: title, top bar, footer; suffix: see sizing.buildPages
 local pages = {}         -- [tab key] = { frame, refresh(state, slots, nextList, summary) }
 local tabs = {}          -- the side tabs, by tab key
-local currentTab = "paths"
+local currentTab = "home"
 local selectedID         -- reward shown in the detail; nil follows the best one
 local lastSlots
 local refresh, selectTab
@@ -1591,73 +1592,19 @@ local function gearOfRank(rank, state)
 end
 
 local BADGE = "UI-Character-Info-Honor-Icon-"
-local REWARD_ROWS = 3
-local REWARD_HEIGHT = 30
 
 local function buildRankPage(page)
   local out = {}
   local left, right = panes(page, 0, true)
-  local data = WarkitData
-  local markIDs = type(data) == "table" and type(data.marks) == "table" and data.marks or {}
 
-  -- The rank.
-  out.emblem = emblem(left, 124)
-  out.emblem:SetPoint("TOPLEFT", left, "TOPLEFT", 30, -26)
-  out.name = label(left, "hero")
-  out.name:SetPoint("TOPLEFT", out.emblem, "TOPRIGHT", 30, -18)
-  out.sub = label(left, "dim")
-  out.sub:SetPoint("TOPLEFT", out.name, "BOTTOMLEFT", 0, -5)
-  out.points = label(left, "goldSmall")
-  out.points:SetPoint("TOPLEFT", out.sub, "BOTTOMLEFT", 0, -18)
-  out.bar = statusBar(left, PANE_WIDTH - 124 - 30 - 30 - 12, 18, { 0.2, 0.7, 0.2 })
-  out.bar:SetPoint("TOPLEFT", out.points, "BOTTOMLEFT", 0, -6)
-
-  local y = 180
-  out.rewardsBar, y = headerAt(left, y, "Next Rewards")
-  out.rewards = {}
-  for index = 1, REWARD_ROWS do
-    local row = listRow(left, PANE_WIDTH, index, REWARD_HEIGHT)
-    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * REWARD_HEIGHT)
-    out.rewards[index] = row
-  end
-  out.rewardsNote = label(left, "small")
-  out.rewardsNote:SetPoint("TOPLEFT", left, "TOPLEFT", 8, -y - REWARD_ROWS * REWARD_HEIGHT - 4)
-  out.rewardsNote:SetWidth(PANE_WIDTH - 16)
-  out.rewardsNote:SetJustifyH("LEFT")
-  tint(out.rewardsNote, DIM)
-  y = y + REWARD_ROWS * REWARD_HEIGHT + 34
-
-  local _
-  _, y = headerAt(left, y, "Progress")
-  out.stats = {}
-  for index, spec in ipairs({ { "total", "Rank Points in total" }, { "next", "To the next rank" },
-    { "honor", "Honor" }, { "locked", "Gear waiting for a higher rank" } }) do
-    local row = statRow(left, PANE_WIDTH, index, spec[2])
-    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
-    out.stats[spec[1]] = row
-  end
-  y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
-
-  _, y = headerAt(left, y, "Marks of Honor")
-  out.marks = {}
-  for index, key in ipairs(MARK_ORDER) do
-    local row = listRow(left, PANE_WIDTH, index)
-    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
-    row.itemID = markIDs[key]
-    row.icon:SetTexture(markIDs[key] and itemIcon(markIDs[key]) or QUESTION_ICON)
-    row.label:SetText((BG_NAMES[key] or key) .. " Mark of Honor")
-    out.marks[index] = row
-  end
-
-  -- The ladder.
-  y = 0
-  _, y = headerAt(right, y, "Ranks & Rewards", "your gear" .. DOT .. "points")
+  -- The ladder, on the left.
+  local _, y = headerAt(left, 0, "Ranks & Rewards", "your gear" .. DOT .. "points")
   out.ladder = {}
   local chosenRank          -- the rank clicked in the ladder; nil follows the next rank with gear
   local badges = hasAtlas(BADGE .. 1)
   for rank = 0, MAX_RANK do
-    local row = listRow(right, PANE_WIDTH, rank + 1)
-    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - rank * ROW_HEIGHT)
+    local row = listRow(left, PANE_WIDTH, rank + 1)
+    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - rank * ROW_HEIGHT)
     -- The mark of the rank whose rewards are listed under the ladder.
     row.chosen = row:CreateTexture(nil, "BORDER")
     row.chosen:SetAllPoints(row)
@@ -1704,10 +1651,9 @@ local function buildRankPage(page)
     out.ladder[rank] = row
   end
 
-  -- The rewards of the rank clicked in the ladder: what the game gives for the
-  -- rank, then the gear that needs it. The list scrolls.
-  y = y + (MAX_RANK + 1) * ROW_HEIGHT + 6
-  out.itemsBar, y = headerAt(right, y, "Rank Rewards", "click a rank above")
+  -- On the right, the rewards of the rank clicked in the ladder: what the game
+  -- gives for the rank, then the gear that needs it. The list scrolls.
+  out.itemsBar, y = headerAt(right, 0, "Rank Rewards", "click a rank on the left")
   local itemScroll = scrollPane(right, "WarkitRankScroll" .. ui.suffix)
   itemScroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y)
   itemScroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 0)
@@ -1796,10 +1742,187 @@ local function buildRankPage(page)
       pcall(itemScroll.SetVerticalScroll, itemScroll, 0)
     end
     out.itemsBar.text:SetText("Rewards of Rank " .. rank)
-    out.itemsBar.note:SetText(#gear > 0 and (#gear .. (#gear == 1 and " item for you" or " items for you")) or "click a rank above")
+    out.itemsBar.note:SetText(#gear > 0 and (#gear .. (#gear == 1 and " item for you" or " items for you")) or "click a rank on the left")
   end
 
-  out.refresh = function(state, _, _, summary)
+  out.refresh = function(state)
+    local rank = tonumber(state.rank) or 0
+    local counts = gearByRank(state)
+    -- The next rank that gives something.
+    local nextRank
+    for step = rank + 1, MAX_RANK do
+      if not nextRank and #rankRewards(step) > 0 then nextRank = step end
+    end
+    for step = 0, MAX_RANK do
+      local row = out.ladder[step]
+      row.label:SetText(rankName(step, state.side))
+      if step == rank and state.rank then row.pick:Show() else row.pick:Hide() end
+      if step <= rank and state.rank then
+        tint(row.label, GOLD)
+        tint(row.number, GOLD)
+      else
+        row.label:SetTextColor(0.95, 0.93, 0.9)
+        row.number:SetTextColor(0.95, 0.93, 0.9)
+      end
+      local list = step > 0 and rankRewards(step) or {}
+      row.reward:SetText(list[1] and list[1].text or "")
+      row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " item" or " items")) or "")
+      row.value:SetText(step > 0 and RANK_TOTALS[step] and number(RANK_TOTALS[step]) or "")
+    end
+
+    -- The rank whose rewards are listed: the one clicked, else the next rank
+    -- with gear for this character, else the next one that gives anything.
+    local chosen = chosenRank
+    if not chosen then
+      for step = rank + 1, MAX_RANK do
+        if counts[step] then
+          chosen = step
+          break
+        end
+      end
+      chosen = chosen or nextRank or math.max(1, math.min(rank, MAX_RANK))
+    end
+    for step = 0, MAX_RANK do
+      local row = out.ladder[step]
+      if step == chosen then
+        row.chosen:Show()
+        row.chosenEdge:Show()
+      else
+        row.chosen:Hide()
+        row.chosenEdge:Hide()
+      end
+    end
+    pcall(showRankItems, state, chosen)
+    -- The name column is as wide as this side's longest rank name; the reward
+    -- names get the rest.
+    local widest = 0
+    for step = 0, MAX_RANK do
+      local name = out.ladder[step].label
+      local measured, width = pcall(name.GetUnboundedStringWidth or name.GetStringWidth, name)
+      if measured and type(width) == "number" and width > widest then widest = width end
+    end
+    if widest > 0 then
+      widest = math.max(100, math.min(160, math.ceil(widest) + 2))
+      for step = 0, MAX_RANK do out.ladder[step].label:SetWidth(widest) end
+    end
+  end
+  return out
+end
+
+-- Overview page -----------------------------------------------------------
+-- The first tab. Left: the rank with its bar, the next rank's rewards, the
+-- progress figures and the Marks of Honor. Right: the upgrades to go for
+-- next, the standing with the battleground factions, and the gear in short.
+
+local function buildHomePage(page)
+  local REWARD_ROWS, REWARD_HEIGHT, NEXT_ROWS = 3, 30, 6
+  local out = {}
+  local left, right = panes(page, 0, true)
+  local data = WarkitData
+  local markIDs = type(data) == "table" and type(data.marks) == "table" and data.marks or {}
+
+  -- The rank.
+  out.emblem = emblem(left, 124)
+  out.emblem:SetPoint("TOPLEFT", left, "TOPLEFT", 30, -26)
+  out.name = label(left, "hero")
+  out.name:SetPoint("TOPLEFT", out.emblem, "TOPRIGHT", 30, -18)
+  out.sub = label(left, "dim")
+  out.sub:SetPoint("TOPLEFT", out.name, "BOTTOMLEFT", 0, -5)
+  out.points = label(left, "goldSmall")
+  out.points:SetPoint("TOPLEFT", out.sub, "BOTTOMLEFT", 0, -18)
+  out.bar = statusBar(left, PANE_WIDTH - 124 - 30 - 30 - 12, 18, { 0.2, 0.7, 0.2 })
+  out.bar:SetPoint("TOPLEFT", out.points, "BOTTOMLEFT", 0, -6)
+
+  local y = 180
+  out.rewardsBar, y = headerAt(left, y, "Next Rewards")
+  out.rewards = {}
+  for index = 1, REWARD_ROWS do
+    local row = listRow(left, PANE_WIDTH, index, REWARD_HEIGHT)
+    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * REWARD_HEIGHT)
+    out.rewards[index] = row
+  end
+  out.rewardsNote = label(left, "small")
+  out.rewardsNote:SetPoint("TOPLEFT", left, "TOPLEFT", 8, -y - REWARD_ROWS * REWARD_HEIGHT - 4)
+  out.rewardsNote:SetWidth(PANE_WIDTH - 16)
+  out.rewardsNote:SetJustifyH("LEFT")
+  tint(out.rewardsNote, DIM)
+  y = y + REWARD_ROWS * REWARD_HEIGHT + 34
+
+  local _
+  _, y = headerAt(left, y, "Progress")
+  out.stats = {}
+  for index, spec in ipairs({ { "total", "Rank Points in total" }, { "next", "To the next rank" },
+    { "honor", "Honor" }, { "locked", "Gear waiting for a higher rank" } }) do
+    local row = statRow(left, PANE_WIDTH, index, spec[2])
+    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
+    out.stats[spec[1]] = row
+  end
+  y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
+
+  _, y = headerAt(left, y, "Marks of Honor")
+  out.marks = {}
+  for index, key in ipairs(MARK_ORDER) do
+    local row = listRow(left, PANE_WIDTH, index)
+    row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
+    row.itemID = markIDs[key]
+    row.icon:SetTexture(markIDs[key] and itemIcon(markIDs[key]) or QUESTION_ICON)
+    row.label:SetText((BG_NAMES[key] or key) .. " Mark of Honor")
+    out.marks[index] = row
+  end
+
+  -- The upgrades to go for next: the best one of each slot, closest first.
+  y = 0
+  _, y = headerAt(right, y, "Next Upgrades", "click one for the All Gear tab")
+  out.next = {}
+  for index = 1, NEXT_ROWS do
+    local row = listRow(right, PANE_WIDTH, index)
+    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
+    oneLine(row.value, 84)
+    row.slot = label(row, "dim")
+    row.slot:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
+    row.slot:SetJustifyH("RIGHT")
+    row.label:ClearAllPoints()
+    row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+    row.label:SetPoint("RIGHT", row.slot, "LEFT", -6, 0)
+    row:SetScript("OnClick", function(self)
+      if self.itemID and findEntry(self.itemID) then
+        selectedID = self.itemID
+        selectTab("all")
+      end
+    end)
+    out.next[index] = row
+  end
+  out.nextNote = label(right, "small")
+  out.nextNote:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - 6)
+  out.nextNote:SetWidth(PANE_WIDTH - 16)
+  out.nextNote:SetJustifyH("LEFT")
+  tint(out.nextNote, DIM)
+  y = y + NEXT_ROWS * ROW_HEIGHT + SECTION_GAP
+
+  -- The standing with each battleground's faction.
+  _, y = headerAt(right, y, "Battleground Reputation", "click one for the Reputation tab")
+  out.factions = {}
+  for index, key in ipairs(MARK_ORDER) do
+    local row = listRow(right, PANE_WIDTH, index)
+    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
+    row.icon:SetTexture(markIcon(key) or QUESTION_ICON)
+    row.label:SetText(BG_NAMES[key] or key)
+    row.tip = BG_NAMES[key] or key
+    row:SetScript("OnClick", function() selectTab("rep") end)
+    out.factions[index] = row
+  end
+  y = y + #MARK_ORDER * ROW_HEIGHT + SECTION_GAP
+
+  _, y = headerAt(right, y, "Gear")
+  out.gear = {}
+  for index, spec in ipairs({ { "slots", "Slots with an upgrade from PvP" }, { "ready", "Ready to buy now" },
+    { "quests", "Waiting on a quest" }, { "skipped", "Rewards you are not interested in" } }) do
+    local row = statRow(right, PANE_WIDTH, index, spec[2])
+    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
+    out.gear[spec[1]] = row
+  end
+
+  out.refresh = function(state, slots, nextList, summary)
     local look = lookOf(state)
     local rank = tonumber(state.rank) or 0
     local earned, needed = summary.earned, summary.needed
@@ -1866,58 +1989,61 @@ local function buildRankPage(page)
       out.marks[index].value:SetText(tostring(state.marks[key] or 0))
     end
 
-    for step = 0, MAX_RANK do
-      local row = out.ladder[step]
-      row.label:SetText(rankName(step, state.side))
-      if step == rank and state.rank then row.pick:Show() else row.pick:Hide() end
-      if step <= rank and state.rank then
-        tint(row.label, GOLD)
-        tint(row.number, GOLD)
-      else
-        row.label:SetTextColor(0.95, 0.93, 0.9)
-        row.number:SetTextColor(0.95, 0.93, 0.9)
+    -- The upgrades to go for: not the ones whose quest is done or that are
+    -- marked not interested.
+    local used = 0
+    for _, entry in ipairs(nextList or {}) do
+      if used < NEXT_ROWS and (entry.order or 9) <= 4 then
+        used = used + 1
+        local row = out.next[used]
+        row.itemID = entry.id
+        row.icon:SetTexture(itemIcon(entry.id))
+        row.label:SetText(nameOf(entry.item))
+        row.slot:SetText(entry.slot and entry.slot.label or "")
+        row.value:SetText(statusText(entry))
+        showBar(row.bar, entry)
+        row:Show()
       end
-      local list = step > 0 and rankRewards(step) or {}
-      row.reward:SetText(list[1] and list[1].text or "")
-      row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " item" or " items")) or "")
-      row.value:SetText(step > 0 and RANK_TOTALS[step] and number(RANK_TOTALS[step]) or "")
+    end
+    for index = used + 1, NEXT_ROWS do out.next[index]:Hide() end
+    out.nextNote:SetText(used > 0 and "" or slots and "Nothing from PvP beats what you wear."
+      or "Reward data is missing (Data.lua did not load).")
+
+    local factions = BG_FACTIONS[state.side or ""] or {}
+    for index, key in ipairs(MARK_ORDER) do
+      local row = out.factions[index]
+      local name, standing, now, span
+      if factions[key] then name, standing, now, span = readRep(factions[key]) end
+      row.label:SetText((BG_NAMES[key] or key) .. (name and ("  |cffa89c88" .. name .. "|r") or ""))
+      if standing then
+        local text = STANDING_NAMES[standing] or ("Standing " .. standing)
+        local share = 1
+        if span and span > 0 then
+          text = text .. "  |cffa89c88" .. number(now) .. " / " .. number(span) .. "|r"
+          share = math.max(0, math.min(1, now / span))
+        end
+        row.value:SetText(text)
+        setBar(row.bar, share, look.bar)
+        row.tipMore = "You are " .. (STANDING_NAMES[standing] or ("standing " .. standing))
+          .. (name and (" with " .. name) or "") .. ". Click for the Reputation tab."
+      else
+        row.value:SetText("|cff808080not met yet|r")
+        setBar(row.bar, nil)
+        row.tipMore = "Click for the Reputation tab."
+      end
     end
 
-    -- The rank whose rewards are listed: the one clicked, else the next rank
-    -- with gear for this character, else the next one that gives anything.
-    local chosen = chosenRank
-    if not chosen then
-      for step = rank + 1, MAX_RANK do
-        if counts[step] then
-          chosen = step
-          break
-        end
-      end
-      chosen = chosen or nextRank or math.max(1, math.min(rank, MAX_RANK))
+    local upgrades, passed = 0, 0
+    for _, s in ipairs(slots or {}) do
+      if s.featured and (s.featured.order or 9) <= 4 then upgrades = upgrades + 1 end
     end
-    for step = 0, MAX_RANK do
-      local row = out.ladder[step]
-      if step == chosen then
-        row.chosen:Show()
-        row.chosenEdge:Show()
-      else
-        row.chosen:Hide()
-        row.chosenEdge:Hide()
-      end
+    if type(WarkitSettings) == "table" and type(WarkitSettings.skipped) == "table" then
+      for _ in pairs(WarkitSettings.skipped) do passed = passed + 1 end
     end
-    pcall(showRankItems, state, chosen)
-    -- The name column is as wide as this side's longest rank name; the reward
-    -- names get the rest.
-    local widest = 0
-    for step = 0, MAX_RANK do
-      local name = out.ladder[step].label
-      local measured, width = pcall(name.GetUnboundedStringWidth or name.GetStringWidth, name)
-      if measured and type(width) == "number" and width > widest then widest = width end
-    end
-    if widest > 0 then
-      widest = math.max(100, math.min(160, math.ceil(widest) + 2))
-      for step = 0, MAX_RANK do out.ladder[step].label:SetWidth(widest) end
-    end
+    out.gear.slots.value:SetText(slots and (upgrades .. " of " .. #slots) or "-")
+    out.gear.ready.value:SetText(tostring(summary.ready or 0))
+    out.gear.quests.value:SetText(tostring(summary.quests or 0))
+    out.gear.skipped.value:SetText(tostring(passed))
   end
   return out
 end
@@ -2060,9 +2186,10 @@ local function buildGuidePage(page)
 
   _, y = headerAt(left, y, "The Tabs")
   for index, spec in ipairs({
+    { "Overview", "your rank, honor, marks and next upgrades" },
     { "Paths", "a slot's, battleground's or rank's rewards as a tree" },
     { "All Gear", "every reward that beats what you wear" },
-    { "Honor & Rank", "your rank, the ladder and each rank's rewards" },
+    { "Honor & Rank", "the ladder of ranks and each rank's rewards" },
     { "Reputation", "the four battleground factions" },
     { "Changelog", "what changed in each version" },
     { "Settings", "the minimap button and saving your data" },
@@ -2071,7 +2198,7 @@ local function buildGuidePage(page)
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 6 * STAT_ROW_HEIGHT + SECTION_GAP
+  y = y + 7 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Picking a Reward")
   paragraph(left, y + 2, "On the Paths tab, pick a slot, a battleground or a rank to see the steps to each of its rewards; "
@@ -2316,7 +2443,7 @@ end
 -- The frame ---------------------------------------------------------------
 
 selectTab = function(key)
-  if not pages[key] then key = "paths" end
+  if not pages[key] then key = "home" end
   currentTab = key
   for name, entry in pairs(pages) do
     if name == key then entry.frame:Show() else entry.frame:Hide() end
@@ -3865,7 +3992,7 @@ do
     end
     sizing.built = sizing.built + 1
     ui.suffix = sizing.built > 1 and tostring(sizing.built) or ""
-    local builders = { paths = paths.build, all = buildAllPage, rank = buildRankPage, rep = buildRepPage,
+    local builders = { home = buildHomePage, paths = paths.build, all = buildAllPage, rank = buildRankPage, rep = buildRepPage,
       guide = buildGuidePage, changes = buildChangelogPage, settings = buildSettingsPage }
     for _, key in ipairs(TAB_ORDER) do
       local frame = CreateFrame("Frame", nil, window)

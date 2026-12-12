@@ -19,15 +19,15 @@ It saves what you spend to get PvP gear, and what you already have:
 
 ## Screenshots
 
-The window has seven tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
-These are taken in game on a level 60 Horde rogue; the Paths tab, which the window opens on, is newer than
-these pictures.
+The window has eight tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
+These are taken in game on a level 60 Horde rogue; the Overview tab, which the window opens on, and the Paths
+tab are newer than these pictures.
 
 **All Gear**: every reward that beats what you wear, slot by slot, next to what you wear in the chosen slot.
 
 ![The All Gear tab](assets/screenshots/all-gear.jpg)
 
-**Honor & Rank**: your rank and Rank Points, the rewards of the next rank, the ladder of all 14 ranks, and the pieces each rank unlocks for you.
+**Honor & Rank**: the ladder of all 14 ranks and the pieces each rank unlocks for you. Your rank, Rank Points and the next rank's rewards, on the left of this picture, are now on the Overview tab.
 
 ![The Honor & Rank tab](assets/screenshots/honor-rank.jpg)
 
@@ -82,6 +82,8 @@ Any other script can read the file too: it is plain, flat Lua.
 
 - `/warkit` opens the window. Drag the grip in its bottom right corner to resize it; a right-click on the grip
   brings back the usual size. The tabs on its right edge switch pages:
+  - **Overview**: your rank and Rank Points with the rewards of the next rank, your honor and Marks of Honor,
+    the upgrades to go for next, and your standing with the four battleground factions.
   - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you
     hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
     top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, gold, vendor
@@ -92,8 +94,8 @@ Any other script can read the file too: it is plain, flat Lua.
     The rewards can also be shown as a plain list, one row each with its next step.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
-  - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
-    with what each gives and how much of your gear needs it. Click a rank to list its rewards.
+  - **Honor & Rank**: the ladder of all 14 ranks with what each gives and how much of your gear needs it. Click
+    a rank to list its rewards beside the ladder.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Guide**: what the statuses mean.
   - **Changelog**: what changed in each version.
