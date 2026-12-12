@@ -24,13 +24,16 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   parts folds with a click on its title. A slot nothing can better, a rank you have reached and a battleground
   you are Exalted with get a tick.
 - Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and
-  which one is closest, and a zoom slider: down to half the size so more of the tree fits, up to twice the
-  size to read the details. The mouse wheel over the tree zooms too; hold Shift to scroll with it.
+  which one is closest, and a zoom slider: down to half the size so more of the tree fits, up to three times
+  the size to follow a single path. The mouse wheel over the tree zooms too, around the spot under the mouse;
+  hold Shift to scroll with it. Zoomed in, the tree keeps its layout: drag it to move around in it.
 - A reward's item level on the Paths tab reads "ilvl 65", with in green how far it is above what you wear. The
   number is coloured by how it stands to your own level: grey far under it, white under it, green at it, blue
   a little above it and purple well above it.
 - The share of a reward's price you hold, such as "30%", has the vendor's bag before it on the Paths tab.
-- Honor and marks on the Paths cards read as "5,206 / 11,650 Honor" with what is still to go under it.
+- Honor and marks on the Paths cards read as "5,206 / 11,650 Honor" with what is still to go under it, the
+  honor or mark icon after the amount.
+- A vendor's tooltip on the Paths tab has a line each for the zone, the coordinates and the price.
 - The rewards on the Paths tab can be shown as a list instead of a tree (the two small buttons under the
   title): one row per reward with its item level or slot, its status, a progress bar and the step to take next.
 - The Paths list has the four battlegrounds too: pick one to see the gear its vendor sells and its quests give
@@ -64,6 +67,7 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   opens. An address can
   be copied: click it and press Ctrl+C.
 - The Settings tab no longer has a button for the window's position.
+- The line under the window's top art shows your class and side with their icons.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
   `/warkit summary`.
@@ -75,6 +79,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 ### Fixed
 
+- The rank emblem on the Overview tab no longer has a coloured edge around its ring: your side's colour is
+  inside the ring, as in the game's own PvP panel.
 - The art along the top of the window no longer smears between its ends and the medallion: the rails are
   plain at every width.
 - The names over other characters' heads no longer show through the window. The window still steps behind the

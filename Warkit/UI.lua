@@ -1009,16 +1009,18 @@ end
 local function emblem(parent, size)
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetSize(size, size)
-  frame.disc = frame:CreateTexture(nil, "BACKGROUND")
-  frame.disc:SetSize(size * 0.82, size * 0.82)
-  frame.disc:SetPoint("CENTER", frame, "CENTER", 0, 0)
   frame.ring = frame:CreateTexture(nil, "OVERLAY")
   frame.ring:SetAllPoints(frame)
   if not setAtlas(frame.ring, "UI-Character-Info-Honor-RewardRing") then frame.ring:Hide() end
-  -- The badge goes above the ring, whose middle is not see-through.
+  -- The side's disc and the badge go above the ring, whose middle is not
+  -- see-through. The disc fits inside the ring: any larger and it shows
+  -- around the ring as a coloured edge.
   local holder = CreateFrame("Frame", nil, frame)
   holder:SetAllPoints(frame)
   holder:SetFrameLevel(frame:GetFrameLevel() + 3)
+  frame.disc = holder:CreateTexture(nil, "BACKGROUND")
+  frame.disc:SetSize(size * 0.7, size * 0.7)
+  frame.disc:SetPoint("CENTER", frame, "CENTER", 0, 0)
   frame.badge = holder:CreateTexture(nil, "ARTWORK")
   frame.badge:SetSize(size * 0.5, size * 0.58)
   frame.badge:SetPoint("CENTER", frame, "CENTER", 0, 0)
@@ -1860,8 +1862,12 @@ refresh = function()
   ui.who:SetText(name)
   local facts = {}
   if state.level then facts[#facts + 1] = "Level " .. state.level end
-  if type(className) == "string" then facts[#facts + 1] = className end
-  if look.name ~= "" then facts[#facts + 1] = look.name end
+  if type(className) == "string" then
+    facts[#facts + 1] = withPicture(state.class and atlasPicture("classicon-" .. string.lower(state.class), 14) or "", className)
+  end
+  if look.name ~= "" then
+    facts[#facts + 1] = withPicture(state.side and picture(look.icon, 14, true) or "", look.name)
+  end
   ui.whoMore:SetText(table.concat(facts, DOT))
   if tabs.home then pcall(tabs.home.Icon.SetTexture, tabs.home.Icon, state.side and look.icon or TAB_ICONS.home) end
 
@@ -2059,7 +2065,7 @@ do
     TICK_ART = "Interface\\RaidFrame\\ReadyCheck-Ready",
     TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t ",
     WORLDS = { 947, 1414, 1415 },      -- the world map and its two continents
-    ZOOM_MIN = 0.5, ZOOM_MAX = 2, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
+    ZOOM_MIN = 0.5, ZOOM_MAX = 3, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
     NEXT = { 1, 1, 1 },
     BAG_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
     COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01",
@@ -2184,7 +2190,7 @@ do
       local have = tonumber(state.honor) or 0
       add({
         title = number(have) .. " / " .. number(total.honor) .. " Honor",
-        sub = have >= total.honor and sub("Enough", nil, "4dc74d") or sub("To go", number(total.honor - have)),
+        sub = have >= total.honor and sub("Enough", nil, "4dc74d") or sub("To go", withPicture(number(total.honor - have), honorPicture(12))),
         state = reached(have, total.honor), share = share(have, total.honor), icon = currencyIcon(HONOR_CURRENCY_ID) or TAB_ICONS.rank,
         tip = number(total.honor) .. " Honor",
         tipMore = "You have " .. number(have) .. (have < total.honor and (", " .. number(total.honor - have) .. " to go.") or "."),
@@ -2197,19 +2203,13 @@ do
         local id = type(data.marks) == "table" and data.marks[key] or nil
         add({
           title = have .. " / " .. want .. " " .. (K.MARKS[key] or key) .. " Marks",
-          sub = have >= want and sub("Enough", nil, "4dc74d") or sub("To go", tostring(want - have)),
+          sub = have >= want and sub("Enough", nil, "4dc74d") or sub("To go", withPicture(tostring(want - have), markPicture(key, 12))),
           state = reached(have, want), share = share(have, want), icon = id and itemIcon(id) or QUESTION_ICON, itemID = id,
         })
       end
     end
     -- Gold is no step of its own: the step that buys the reward shows the price.
-    local price, purse
-    if total.gold > 0 then
-      local have = tonumber(state.gold) or 0
-      price = goldText(total.gold)
-      purse = "It costs " .. price .. "; you have " .. goldText(have) .. ". "
-      if have < total.gold then purse = purse .. "That is not enough yet. " end
-    end
+    local price = total.gold > 0 and goldText(total.gold) or nil
 
     -- Where it is handed over. Done when every step before it is, and the
     -- gold is there.
@@ -2235,19 +2235,24 @@ do
     elseif item.src == "rep" then
       local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
       local place = vendor and placeName(vendor.map) or where
-      local spot
+      local zone = place
+      local spot, coords
       if vendor and place and tonumber(vendor.x) and tonumber(vendor.y) then
         spot = { who = vendor.name, place = place, x = tonumber(vendor.x), y = tonumber(vendor.y) }
-        place = place .. " " .. vendor.x .. ", " .. vendor.y
+        coords = vendor.x .. ", " .. vendor.y
+        place = place .. " " .. coords
       end
       add({
         title = vendor and vendor.name or "Battleground vendor",
         sub = sub("Buy", price and (place and (price .. "   " .. place) or price) or place),
         state = ready and "done" or "todo", icon = K.BAG_ICON, pin = spot,
         tip = vendor and vendor.name or "Battleground vendor",
-        tipMore = (place and ("Sells it at " .. place .. ". ") or "") .. (purse or "")
-          .. (ready and "You can buy it now." or "Buy it when the steps above are done.")
-          .. (spot and " Click: close this window and show it on the map." or ""),
+        tipMore = (zone and ("Sells it in " .. zone .. ".\n") or "")
+          .. (coords and ("Coordinates: " .. coords .. "\n") or "")
+          .. (price and ("Price: " .. price .. "\n") or "")
+          .. (ready and "You can buy it now." or price and "Buy it when the steps above are done and you have the gold."
+            or "Buy it when the steps above are done.")
+          .. (spot and "\nClick: close this window and show it on the map." or ""),
       })
     else
       add({
@@ -2255,8 +2260,10 @@ do
         sub = sub("Buy", price or (item.src == "upgrade" and "rare piece + seal" or (ready and "you can buy it now" or nil))),
         state = ready and "done" or "todo", icon = K.BAG_ICON,
         tip = "Honor vendor",
-        tipMore = (item.src == "upgrade" and "Trades the rare piece and the seal for it. " or "") .. (purse or "")
-          .. (ready and "You can buy it now." or "Buy it when the steps above are done."),
+        tipMore = (item.src == "upgrade" and "Trades the rare piece and the seal for it.\n" or "")
+          .. (price and ("Price: " .. price .. "\n") or "")
+          .. (ready and "You can buy it now." or price and "Buy it when the steps above are done and you have the gold."
+            or "Buy it when the steps above are done."),
       })
     end
     return steps
@@ -2679,20 +2686,91 @@ do
     sheetNote:SetJustifyH("LEFT")
     sheetNote:SetWidth(math.max(50, width - 16))
 
+    -- Zoomed in, the tree keeps the layout it has at 100% and is larger than
+    -- the pane: it is moved by dragging it. extent is what is drawn, in the
+    -- pane's own units, and where the first column starts.
+    local extent = { wide = width, high = 1, first = 0 }
+    local function placeNow()
+      local across, down = 0, 0
+      pcall(function()
+        across = tonumber(scroll:GetHorizontalScroll()) or 0
+        down = tonumber(scroll:GetVerticalScroll()) or 0
+      end)
+      return across, down
+    end
+    local function moveTo(across, down)
+      local asked, view = pcall(scroll.GetHeight, scroll)
+      view = asked and tonumber(view) or 0
+      pcall(scroll.SetHorizontalScroll, scroll, math.max(0, math.min(extent.wide - width, across)))
+      pcall(scroll.SetVerticalScroll, scroll, math.max(0, math.min(extent.high - view, down)))
+    end
+    -- After a redraw: back to the start of the tree when it is another one,
+    -- else the same place, held inside the new size.
+    local function settle()
+      if extent.reset then
+        extent.reset = nil
+        moveTo(zoom > 1 and (extent.first * zoom - 16) or 0, 0)
+      else
+        moveTo(placeNow())
+      end
+    end
+    local function rewind()
+      extent.reset = true
+      pcall(scroll.SetVerticalScroll, scroll, 0)
+    end
+    -- Dragging: the tree follows the mouse while the left button is held.
+    local drag
+    local dragger = CreateFrame("Frame", nil, right)
+    local function dragStop()
+      if drag then paths.dragEnded = tonumber((api(nil, "GetTime"))) end
+      drag = nil
+      pcall(dragger.SetScript, dragger, "OnUpdate", nil)
+    end
+    local function dragStart()
+      if settings().pathsRows == true then return end
+      local x, y = api(nil, "GetCursorPosition")
+      local asked, unit = pcall(scroll.GetEffectiveScale, scroll)
+      x, y, unit = tonumber(x), tonumber(y), asked and tonumber(unit) or nil
+      if not x or not y or not unit or unit <= 0 then return end
+      local across, down = placeNow()
+      drag = { x = x, y = y, unit = unit, across = across, down = down }
+      pcall(dragger.SetScript, dragger, "OnUpdate", function()
+        if not drag or api(nil, "IsMouseButtonDown", "LeftButton") == false then return dragStop() end
+        local nowX, nowY = api(nil, "GetCursorPosition")
+        nowX, nowY = tonumber(nowX), tonumber(nowY)
+        if not nowX or not nowY then return end
+        moveTo(drag.across - (nowX - drag.x) / drag.unit, drag.down + (nowY - drag.y) / drag.unit)
+      end)
+    end
+    -- What can be dragged: the pane behind the tree, and every card.
+    local function draggable(frame)
+      pcall(frame.EnableMouse, frame, true)
+      pcall(frame.RegisterForDrag, frame, "LeftButton")
+      pcall(frame.SetScript, frame, "OnDragStart", dragStart)
+      pcall(frame.SetScript, frame, "OnDragStop", dragStop)
+    end
+    draggable(scroll)
+
     local zoomText = label(right, "tiny", math.floor(zoom * 100 + 0.5) .. "%")
     zoomText:SetPoint("TOPRIGHT", right, "TOPRIGHT", -4, -HEADER_HEIGHT - 7)
     local zoomParts = { zoomText }       -- shown with the tree only
     local zoomSlider
-    local function setZoom(value)
+    -- atX, atY: the spot of the pane that stays where it is while the tree
+    -- grows or shrinks around it; the middle of the top edge when not given.
+    local function setZoom(value, atX, atY)
       value = math.floor((tonumber(value) or 1) * 20 + 0.5) / 20
       value = math.max(K.ZOOM_MIN, math.min(K.ZOOM_MAX, value))
       if value == zoom then return end
+      local before = zoom
+      local across, down = placeNow()
+      atX, atY = atX or width / 2, atY or 0
       zoom = value
       settings().pathsZoom = value ~= 1 and value or nil
       canvas:SetScale(zoom)
       zoomText:SetText(math.floor(zoom * 100 + 0.5) .. "%")
       if zoomSlider then pcall(zoomSlider.SetValue, zoomSlider, zoom) end
       pcall(refresh)
+      moveTo((across + atX) / before * zoom - atX, (down + atY) / before * zoom - atY)
     end
     -- The mouse wheel over the tree zooms; with Shift held, and over the
     -- list, it scrolls as before.
@@ -2705,7 +2783,17 @@ do
           if wheel then pcall(wheel, self, delta) end
           return
         end
-        setZoom(zoom + ((tonumber(delta) or 0) > 0 and 0.05 or -0.05))
+        -- The spot under the mouse stays under it.
+        local atX, atY
+        pcall(function()
+          local x, y = GetCursorPosition()
+          local unit = scroll:GetEffectiveScale()
+          atX, atY = x / unit - scroll:GetLeft(), scroll:GetTop() - y / unit
+        end)
+        if not (tonumber(atX) and tonumber(atY)) then atX, atY = nil, nil end
+        local up = (tonumber(delta) or 0) > 0
+        local step = (zoom > 1 or (zoom == 1 and up)) and 0.1 or 0.05
+        setZoom(zoom + (up and step or -step), atX, atY)
       end)
     end
     local madeSlider, slider = pcall(CreateFrame, "Slider", nil, right)
@@ -2732,8 +2820,9 @@ do
         zoomParts[#zoomParts + 1] = slider
         zoomParts[#zoomParts + 1] = caption
         slider.tip = "Zoom"
-        slider.tipMore = "Drag left to make the tree smaller, so more of it fits, or right to make it larger, up to twice "
-          .. "its size. The mouse wheel over the tree does the same; hold Shift to scroll with it."
+        slider.tipMore = "Drag left to make the tree smaller, so more of it fits, or right to make it larger, up to three "
+          .. "times its size. The mouse wheel over the tree does the same; hold Shift to scroll with it. "
+          .. "Zoomed in, drag the tree to move around in it."
         slider:SetScript("OnEnter", showTip)
         slider:SetScript("OnLeave", hideTip)
         slider:SetScript("OnValueChanged", function(_, value) setZoom(value) end)
@@ -2753,19 +2842,22 @@ do
     treeButton = viewButton(right, 0, HEADER_HEIGHT + 3, K.SHAPES.tree, "Tree view", "Every reward with the steps to it.", function()
       settings().pathsRows = nil
       markModes()
-      pcall(scroll.SetVerticalScroll, scroll, 0)
+      rewind()
       pcall(refresh)
     end)
     rowsButton = viewButton(right, 30, HEADER_HEIGHT + 3, K.SHAPES.rows, "List view", "One row per reward, with its next step.", function()
       settings().pathsRows = true
       markModes()
-      pcall(scroll.SetVerticalScroll, scroll, 0)
+      rewind()
       pcall(refresh)
     end)
     markModes()
 
     -- A click on a card of the tree or a row of the list.
     local function press(self, button)
+      -- The release that ends a drag is no click.
+      local now = tonumber((api(nil, "GetTime")))
+      if drag or (now and paths.dragEnded and now - paths.dragEnded < 0.2) then return end
       if button == "RightButton" then
         -- Not interested in this reward, or interested again.
         if self.skip and self.pickID then
@@ -2779,12 +2871,12 @@ do
       elseif self.ground then
         -- A standing step: the tree of that battleground.
         paths.ground, paths.rank = self.ground, nil
-        pcall(scroll.SetVerticalScroll, scroll, 0)
+        rewind()
         pcall(refresh)
       elseif self.rank then
         -- A rank step: the tree of that rank.
         paths.rank, paths.ground = self.rank, nil
-        pcall(scroll.SetVerticalScroll, scroll, 0)
+        rewind()
         pcall(refresh)
       elseif self.tab then
         selectTab(self.tab)
@@ -2910,6 +3002,7 @@ do
         frame:SetScript("OnEnter", showTip)
         frame:SetScript("OnLeave", hideTip)
         frame:SetScript("OnClick", press)
+        draggable(frame)
         cards[usedCards] = frame
       end
       local colour = K.STATES[spec.state] or K.TRUNK
@@ -2976,6 +3069,8 @@ do
       sheetNote:SetText(note or "")
       sheet:SetSize(width, used * ROW_HEIGHT + 52)
       content:SetSize(width, used * ROW_HEIGHT + 52)
+      extent.wide, extent.high, extent.first = width, used * ROW_HEIGHT + 52, 0
+      settle()
     end
 
     local function draw(root, columns, empty, note, tale)
@@ -2992,7 +3087,9 @@ do
       title.note:SetText(legend)
       usedLines, usedCards = 0, 0
       local count = #columns
-      local room = width / zoom - K.SIDE
+      -- Zooming out gives the tree more room; zooming in keeps the layout.
+      local laid = math.min(1, zoom)
+      local room = width / laid - K.SIDE
       local perRow = math.max(1, math.floor((room + K.GAP) / (K.MIN_CARD + K.GAP)))
       local across = math.max(1, math.min(perRow, count))
       local wide = math.max(K.MIN_CARD, math.min(K.MAX_CARD, math.floor((room - (across - 1) * K.GAP) / across)))
@@ -3059,8 +3156,10 @@ do
 
       for index = usedLines + 1, #lines do lines[index]:Hide() end
       for index = usedCards + 1, #cards do cards[index]:Hide() end
-      canvas:SetSize(width / zoom, math.max(1, y + 10))
-      content:SetSize(width, math.max(1, (y + 10) * zoom))
+      canvas:SetSize(width / laid, math.max(1, y + 10))
+      extent.wide, extent.high, extent.first = math.max(width, width / laid * zoom), math.max(1, (y + 10) * zoom), origin
+      content:SetSize(extent.wide, extent.high)
+      settle()
     end
 
     -- The steps of a reward, or none when they cannot be worked out.
@@ -3332,7 +3431,8 @@ do
       local key = rank and ("rank" .. rank) or ground and ("ground" .. ground) or ("slot" .. chosen)
       if shown ~= key then
         shown = key
-        pcall(scroll.SetVerticalScroll, scroll, 0)
+        rewind()
+        settle()
       end
     end
     return out
