@@ -20,15 +20,58 @@ It saves what you spend to get PvP gear, and what you already have:
 ## Screenshots
 
 The window has five tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
-These are taken in game on a level 60 Horde rogue; the Overview tab, which the window opens on, the Paths tab
-and the About tab are newer than these pictures.
+These are taken in game on a level 60 Horde rogue.
+
+**Overview**: your rank and Rank Points with the rewards of the next rank, your honor and Marks of Honor, your
+standing with the four battleground factions, and your gear in short.
+
+![The Overview tab](assets/screenshots/overview.jpg)
+
+**Paths**: pick a gear slot and see its upgrades as a tree. What you wear is on top, each reward hangs under it,
+and under each reward are the steps to it: the rank or standing, the honor and marks, and the vendor with the
+gold price, or the quest. Green is done, orange is started, and the step to take now has a white frame.
+
+![The Paths tab with the tree of a gear slot](assets/screenshots/paths.jpg)
+
+Hover a step for the details. A vendor's tooltip has the zone, the coordinates and the price.
+
+![A vendor's tooltip on the Paths tab](assets/screenshots/paths-tooltip.jpg)
+
+Click a battleground vendor to close the window and open the world map with a pin on the vendor.
+
+![The world map with a pin on the vendor](assets/screenshots/paths-map.jpg)
+
+The mouse wheel or the slider zooms the tree, up to three times its size. A zoomed-in tree is dragged to move
+around in it, so a single path fills the view.
+
+![A zoomed-in Paths tree](assets/screenshots/paths-zoom.jpg)
+
+Right-click a reward you are not interested in. It fades, shows "Skipped" and is no longer a reward to go for.
+
+![A skipped reward on the Paths tab](assets/screenshots/paths-skipped.jpg)
+
+The rewards can be shown as a list in place of the tree: one row each, with the step to take next.
+
+![The Paths tab with the rewards as a list](assets/screenshots/paths-list.jpg)
+
+Pick a rank to see the rewards it unlocks for you. The list on the left is shown here as a grid of icons.
+
+![The rewards of a rank on the Paths tab](assets/screenshots/paths-rank.jpg)
+
+Pick a battleground to see the gear its vendor sells and its quests give.
+
+![The rewards of a battleground on the Paths tab](assets/screenshots/paths-battleground.jpg)
 
 **Changelog**: what changed in each version.
 
 ![The Changelog tab](assets/screenshots/changelog.jpg)
 
-**Settings**: the minimap button and saving your data. This picture still shows the button for the window's
-position, which is gone.
+**About**: the version, author and source, the commands, where the data comes from, and how to use your saved
+data with an assistant.
+
+![The About tab](assets/screenshots/about.jpg)
+
+**Settings**: the minimap button and saving your data.
 
 ![The Settings tab](assets/screenshots/settings.jpg)
 
@@ -73,11 +116,12 @@ Any other script can read the file too: it is plain, flat Lua.
   - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you
     hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
     top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, and the
-    vendor with the gold price, or the quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
-    list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
+    vendor with the gold price, or the quest), each with a progress bar and coloured by how far you are. Pick a
+    battleground or a rank in the same list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
     to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
-    the world map. The list can be rows or a grid of icons, its parts fold, and a slider or the mouse wheel zooms the tree in and out, and a zoomed-in tree is dragged to move around in it.
-    The rewards can also be shown as a plain list, one row each with its next step.
+    the world map. The list can be rows or a grid of icons, and its parts fold. A slider or the mouse wheel zooms
+    the tree in and out, and a zoomed-in tree is dragged to move around in it. The rewards can also be shown as
+    a plain list, one row each with its next step.
   - **Changelog**: what changed in each version.
   - **About**: the addon's version, author and source, the guild it comes from, the commands, where the data
     comes from, and how to use your saved data with an assistant.

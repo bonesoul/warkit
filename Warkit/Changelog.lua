@@ -5,7 +5,8 @@
 --   title (absent for entries outside a group), items[n] text.
 WarkitChangelog = {
   {
-    version = "Unreleased",
+    version = "1.4.0",
+    date = "2026-12-12",
     groups = {
       {
         title = "New",

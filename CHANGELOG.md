@@ -3,7 +3,7 @@
 What changed in each version of Warkit, newest first. The same list is shown in game on the window's Changelog
 tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
-## Unreleased
+## 1.4.0 - 2026-12-12
 
 ### New
 
