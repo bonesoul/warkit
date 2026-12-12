@@ -35,6 +35,8 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
 - `CHANGELOG.md`: what changed in each version.
 - `docs/`: this file, and [saved-file.md](saved-file.md) on the file Warkit saves.
 - `assets/screenshots/`: the pictures of the window shown in the README.
+- `assets/icons/`: the assistants' icons shown in the README, made from the addon's own `Warkit/art/` files. The
+  GrokBot icon has a thin black rim and the ChatGPT mark a black tile there, so both show on a light page.
 - `tools/builddata/`: the Go program that writes `Data.lua`.
 - `tools/buildchangelog/`: the Go program that writes `Changelog.lua` from `CHANGELOG.md`.
 - `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.

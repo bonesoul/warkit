@@ -7,7 +7,7 @@
 <p align="center">
   <b>Know your next PvP upgrade, and every step to it, without leaving the game.</b><br>
   A PvP gear planner for WoW Forever, made for you and for your AI assistant:<br>
-  GrokBot, Claude Duet, ChatGPT dots and others read what it saves and plan your gearing.
+  <img src="assets/icons/grokbot.png" width="18" height="18" align="absmiddle" alt="GrokBot icon"> GrokBot, <img src="assets/icons/claude.png" width="18" height="18" align="absmiddle" alt="Claude icon"> Claude Duet, <img src="assets/icons/chatgpt.png" width="18" height="18" align="absmiddle" alt="ChatGPT icon"> ChatGPT dots and others read what it saves and plan your gearing.
 </p>
 
 <p align="center">
@@ -44,8 +44,8 @@ Warkit does it inside the game. Type `/warkit` and it answers three questions fo
 - **Where do I go?** The vendor's zone and coordinates, and a pin on your map.
 
 **It is made for AI assistants too.** Warkit saves your PvP progress, gear and bags to a plain file. Assistants
-such as GrokBot, Claude Duet and ChatGPT dots read it and make your gearing plan: what to buy now, what to save
-for and where to farm it. The skill file that tells them how is in this repository; see
+such as <img src="assets/icons/grokbot.png" width="18" height="18" align="absmiddle" alt="GrokBot icon"> **GrokBot**, <img src="assets/icons/claude.png" width="18" height="18" align="absmiddle" alt="Claude icon"> **Claude Duet** and <img src="assets/icons/chatgpt.png" width="18" height="18" align="absmiddle" alt="ChatGPT icon"> **ChatGPT dots** read it and make your gearing plan: what to
+buy now, what to save for and where to farm it. The skill file that tells them how is in this repository; see
 [Use it with your AI assistant](#use-it-with-your-ai-assistant).
 
 ## Features
@@ -190,8 +190,8 @@ file: honor, PvP rank, every reputation, Marks of Honor, currencies, equipped ge
 the data by itself when you log in or out, when you open the window, and a moment after your honor, rank,
 reputation, bags or gear change.
 
-Assistants such as **GrokBot**, **Claude Duet** and **ChatGPT dots** read that file and make your PvP gearing
-plan:
+Assistants such as <img src="assets/icons/grokbot.png" width="18" height="18" align="absmiddle" alt="GrokBot icon"> **GrokBot**, <img src="assets/icons/claude.png" width="18" height="18" align="absmiddle" alt="Claude icon"> **Claude Duet** and <img src="assets/icons/chatgpt.png" width="18" height="18" align="absmiddle" alt="ChatGPT icon"> **ChatGPT dots** read that file and make your PvP
+gearing plan:
 
 - what you can buy right now, ranked by how big an upgrade it is;
 - the next purchase and a saving plan: the honor, marks and reputation still missing;
