@@ -184,7 +184,9 @@ local function usable(item, id, state)
   if item.classes and state.class and not contains(item.classes, state.class) then return false end
   if item.lvl and item.lvl > state.level then return false end
   local inv = item.inv
-  if not inv or inv == 0 then return false end
+  if not inv then return false end
+  -- What is not worn (a mount, a battle standard) is shown as a rank's reward only.
+  if inv == 0 then return (tonumber(item.rank) or 0) > 0 end
   if ARMOR_SLOT[inv] then
     local want = state.class and CLASS_ARMOR[state.class]
     if item.armor and want and item.armor ~= want then return false end
@@ -358,8 +360,11 @@ local function sourceOf(item, data, state)
     return (name and ("Sold by " .. name) or "Battleground vendor") .. (where and (" (" .. where .. ")") or "")
   elseif item.src == "upgrade" then
     return "Honor vendor: rare piece + Emboldened Seal"
+  elseif item.src == "chest" then
+    return "Gurubashi Arena: Arena Treasure Chest"
   end
-  return "Honor vendor"
+  local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
+  return vendor and vendor.name and ("Sold by " .. vendor.name) or "Honor vendor"
 end
 
 -- What an item costs and what is still missing. Returns a table:
@@ -399,6 +404,7 @@ local function assess(item, data, state)
     local image = questPicture()
     parts[#parts + 1] = (image ~= "" and (image .. " ") or "quest: ") .. (quest and quest.name or tostring(item.quest))
   end
+  if item.src == "chest" then parts[#parts + 1] = "Arena Treasure Chest" end
   if #parts == 0 then parts[#parts + 1] = "price unknown" end
   if item.src == "rep" or item.src == "quest" then
     if item.bg and BG_NAMES[item.bg] then notes[#notes + 1] = BG_NAMES[item.bg] end
@@ -473,14 +479,14 @@ local function assess(item, data, state)
   }
 end
 
--- 1 ready to buy, 2 quest reward, 3 still saving for it, 4 affordable but the
--- required standing is not known, 5 the reward of a quest already completed,
--- 6 a reward the player is not interested in.
+-- 1 ready to buy, 2 quest reward or chest find, 3 still saving for it,
+-- 4 affordable but the required standing is not known, 5 the reward of a quest
+-- already completed, 6 a reward the player is not interested in.
 local function orderOf(entry)
   local a = entry.a
   if a.skipped then return 6 end
   if a.questDone then return 5 end
-  if a.ready then return entry.item.src == "quest" and 2 or 1 end
+  if a.ready then return (entry.item.src == "quest" or entry.item.src == "chest") and 2 or 1 end
   if not a.need and a.unknown then return 4 end
   return 3
 end
@@ -578,6 +584,7 @@ local function statusOf(entry)
   if a.skipped then return "Skipped", 0.5, 0.5, 0.5, 0, nil end
   if a.questDone then return "Quest done", 0.3, 0.78, 0.3, 1, BAR_COLOURS.ready end
   if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
+  if a.ready and entry.item.src == "chest" then return "Chest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
   if a.ready then return "Ready", 0.25, 1, 0.25, 1, BAR_COLOURS.ready end
   if not a.need and a.unknown then return "Check", 1, 0.82, 0, 1, BAR_COLOURS.check end
   local share = math.max(0, math.min(1, tonumber(a.progress) or 0))
@@ -2230,7 +2237,16 @@ do
           .. (at == "done" and "You already completed it: a quest gives its reward only once."
             or at == "log" and "It is in your quest log." or "You have not done it yet."),
       })
-    elseif item.src == "rep" then
+    elseif item.src == "chest" then
+      add({
+        title = "Arena Treasure Chest", sub = sub("Loot", "Gurubashi Arena"), state = "open",
+        icon = item.chest and itemIcon(item.chest) or K.BAG_ICON, itemID = item.chest,
+        tip = "Arena Treasure Chest",
+        tipMore = "Found in the Arena Spoils, the bag in the treasure chest of the Gurubashi Arena in Stranglethorn Vale. "
+          .. "The chest comes every three hours, and whoever opens it has the bag. What the bag holds is luck.",
+      })
+    elseif item.src == "rep" or (item.npc and type(data.vendors) == "table" and data.vendors[item.npc]) then
+      -- A battleground vendor, or the honor hall vendor that sells it for gold.
       local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
       local place = vendor and placeName(vendor.map) or where
       local zone = place
@@ -2282,6 +2298,23 @@ do
     return "ilvl " .. paths.levelNumber(level, state)
   end
 
+  -- The item level to show for a reward: none for what has no use for one (a
+  -- tabard, a mount, a battle standard).
+  function paths.levelOf(item)
+    if item.inv == 0 or item.inv == 19 then return nil end
+    return tonumber(item.ilvl)
+  end
+
+  -- What a reward is, for the line under its name: its gear slot, else its kind.
+  function paths.leadOf(entry)
+    if entry.slot then return entry.slot.label end
+    local item = entry.item
+    if item.inv == 19 then return "Tabard" end
+    if item.kind == "mount" then return "Mount" end
+    if item.inv == 0 then return "Rank reward" end
+    return nil
+  end
+
   -- A share of a reward's price with the vendor's bag before it: how far the
   -- character is to buying it.
   function paths.shareText(status)
@@ -2293,7 +2326,7 @@ do
     local a = entry.a
     if a.skipped then return "todo" end
     if a.questDone then return "done" end
-    if a.ready then return entry.item.src == "quest" and "open" or "done" end
+    if a.ready then return (entry.item.src == "quest" or entry.item.src == "chest") and "open" or "done" end
     if not a.need and a.unknown then return "open" end
     return (tonumber(a.progress) or 0) > 0 and "part" or "todo"
   end
@@ -3178,7 +3211,7 @@ do
       local a = entry.a
       -- The item level in its colour, and in green how far it is above what
       -- is worn.
-      local level = tonumber(entry.item.ilvl)
+      local level = paths.levelOf(entry.item)
       local levelNote
       if level then
         lead = (lead and (lead .. "  ") or "") .. paths.levelText(level, state)
@@ -3250,6 +3283,8 @@ do
           tale = tale .. " Ready to buy: " .. nameOf(first.item) .. "|cffa89c88.|r"
         elseif text == "Quest" then
           tale = tale .. " From a quest: " .. nameOf(first.item) .. "|cffa89c88.|r"
+        elseif text == "Chest" then
+          tale = tale .. " From the arena chest: " .. nameOf(first.item) .. "|cffa89c88.|r"
         elseif text and string.find(text, "%%$") then
           tale = tale .. " Closest: " .. nameOf(first.item) .. "|cffa89c88, " .. text .. " of its price.|r"
         end
@@ -3267,7 +3302,7 @@ do
     -- The column of a piece of gear in the tree of a rank or a battleground.
     local function gearColumn(entry, data, state, skipRank)
       local had = entry.worn and "Worn" or owned(entry.id) and "Owned" or nil
-      return rewardColumn(entry, entry.slot and entry.slot.label or nil, data, state, skipRank, had)
+      return rewardColumn(entry, paths.leadOf(entry), data, state, skipRank, had)
     end
 
     -- How many of a tree's columns the character already has.
@@ -3339,7 +3374,7 @@ do
         tale = "Takes " .. number(points) .. " Rank Points in total"
           .. (state.rankPoints and ("; you have " .. number(state.rankPoints)) or "") .. "."
       end
-      tale = tale .. " " .. amountOf(#gear, "piece", "pieces") .. " for your character need it."
+      tale = tale .. " " .. amountOf(#gear, "reward", "rewards") .. " for your character need it."
       title.text:SetText("Rewards of Rank " .. rank)
       draw({
         title = rankName(rank, state.side), atlas = K.BADGE .. rank, icon = TAB_ICONS.rank, tab = "home",

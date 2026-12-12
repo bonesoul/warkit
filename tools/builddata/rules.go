@@ -8,14 +8,59 @@ var markKeys = map[int]string{20558: "WSG", 20559: "AB", 20560: "AV", 274895: "D
 
 const honorCurrency = 1792
 
-// AllTheThings source files (under .contrib/.db/forever/pvp) and the
-// battleground each one describes ("" for the honor vendors' Premier gear).
-var attFiles = []struct{ Path, BG string }{
-	{"premier gear.lua", ""},
-	{"battlegrounds/alterac valley.lua", "AV"},
-	{"battlegrounds/arathi basin.lua", "AB"},
-	{"battlegrounds/warsong gulch.lua", "WSG"},
-	{"battlegrounds/darkspear islands.lua", "DI"},
+// AllTheThings source files (under .contrib/.db/forever) and the battleground
+// each one describes ("" for the honor vendors). A city's file describes the
+// whole city: only what the vendors named in NPCs sell is read from it.
+var attFiles = []struct {
+	Path, BG string
+	NPCs     []int
+}{
+	{Path: "pvp/premier gear.lua"},
+	{Path: "pvp/battlegrounds/alterac valley.lua", BG: "AV"},
+	{Path: "pvp/battlegrounds/arathi basin.lua", BG: "AB"},
+	{Path: "pvp/battlegrounds/warsong gulch.lua", BG: "WSG"},
+	{Path: "pvp/battlegrounds/darkspear islands.lua", BG: "DI"},
+	// Hall of Legends: Brave Stonehide (officer accessories), Raider Bork (mounts).
+	{Path: "zones/kalimdor/1 - orgrimmar.lua", NPCs: []int{12793, 12796}},
+	// Champion's Hall: Master Sergeant Biggins (officer accessories), Lieutenant Karter (mounts).
+	{Path: "zones/eastern kingdoms/1 - stormwind city.lua", NPCs: []int{12781, 12783}},
+}
+
+// The honor vendors, whose stock is checked against the client's own vendor
+// tables: the armor and weapon quartermasters and the officer accessory
+// vendors of both halls, and the two vendors of the Dalaran Underbelly.
+var honorVendors = []int{12792, 12777, 14581, 12782, 12793, 12781, 32333, 32334}
+
+// Items the vendors above sell that are left out: the window plans gear and
+// rank rewards that are kept, not consumables that are used up.
+var skipItems = map[int]string{
+	18839: "Combat Healing Potion",
+	18841: "Combat Mana Potion",
+}
+
+// Rewards that AllTheThings does not list in a place this program reads. The
+// item facts come from the client table or Wowhead like any other item's; only
+// where the reward comes from is written here. Checked on Wowhead's WoW Forever
+// database on 2026-12-12.
+//   - quest: the reward of Quest. BG and Side as for the battleground quests.
+//   - chest: found in Chest, an item (the Arena Spoils bag of the Gurubashi
+//     Arena's treasure chest).
+var extraItems = []struct {
+	ID        int
+	Source    string
+	BG, Side  string
+	Quest     int
+	QuestName string
+	Chest     int
+}{
+	{ID: 276502, Source: "quest", BG: "DI", Side: "H", Quest: 98916, QuestName: "Take Full Control"},
+	{ID: 276504, Source: "quest", BG: "DI", Side: "A", Quest: 98917, QuestName: "Darkspear Island Domination"},
+	{ID: 19024, Source: "quest", Quest: 7838, QuestName: "Arena Grandmaster"}, // Arena Grand Master, for 12 Arena Master trinkets
+	{ID: 18706, Source: "chest", Chest: 277534},                               // Arena Master
+	{ID: 18709, Source: "chest", Chest: 277534},                               // Arena Wristguards
+	{ID: 18710, Source: "chest", Chest: 277534},                               // Arena Bracers
+	{ID: 18711, Source: "chest", Chest: 277534},                               // Arena Bands
+	{ID: 18712, Source: "chest", Chest: 277534},                               // Arena Vambraces
 }
 
 // Reputation faction of each battleground, by side. Used when the client
@@ -46,8 +91,10 @@ var standingIDs = map[string]int{
 
 // PvP rank needed to buy each Emboldened Seal, by the slot it upgrades
 // (inventory type). Not in the client data (RequiredPVPRank is 0 for every
-// Forever item) and not in AllTheThings; the same in every guide checked on
-// 2026-12-12. An epic Premier piece takes its rank from its seal.
+// Forever item) and not in AllTheThings. Wowhead's tooltip has it, and that is
+// what is written; this table is what is used when Wowhead names no rank, and a
+// difference between the two is reported. An epic Premier piece takes its rank
+// from its seal.
 var sealRanks = map[int]int{
 	9:  8,  // wrist
 	6:  8,  // waist
@@ -70,7 +117,7 @@ var sealSlots = []struct {
 }
 
 // PvP rank of the other honor vendor items, by words in the item name.
-// The first match wins. Same provenance as sealRanks.
+// The first match wins. Used like sealRanks: when Wowhead names no rank.
 var nameRanks = []struct {
 	Word string
 	Rank int
@@ -79,6 +126,10 @@ var nameRanks = []struct {
 	{"Senior Sergeant's Insignia", 4}, {"Master Sergeant's Insignia", 4},
 	{"Sergeant's Cloak", 3}, {"Sergeant's Cape", 3},
 	{"Greater Insignia of the", 2},
+	{"Scout's Tabard", 1}, {"Private's Tabard", 1},
+	{"Stone Guard's Herald", 6}, {"Knight's Colors", 6},
+	{"Battle Standard", 7},
+	{"Black War", 11}, {"Black Battlestrider", 11}, {"Red Skeletal Warhorse", 11},
 }
 
 // Class bits of ItemSparse.AllowableClass.
