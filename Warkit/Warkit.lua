@@ -993,6 +993,11 @@ local function slash(message)
   elseif command == "show" or command == "ui" or command == "gear" then
     local toggle = _G.Warkit_ToggleWindow
     if type(toggle) == "function" then toggle() else say("the Warkit window did not load.") end
+  elseif command == "side" then
+    -- Look check: shows the panel as the other faction would see it.
+    local preview = _G.Warkit_PreviewSide
+    local name = string.match(string.lower(tostring(message or "")), "^%s*%S+%s+(%S+)") or ""
+    if type(preview) == "function" then preview(name) else say("the Warkit window did not load.") end
   elseif command == "minimap" then
     local toggle = _G.Warkit_ToggleMinimapButton
     if type(toggle) == "function" then toggle() else say("the minimap button did not load.") end

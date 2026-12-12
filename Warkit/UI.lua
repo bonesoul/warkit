@@ -104,12 +104,16 @@ local QUALITY_COLORS = { [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [
 -- What the character has
 ------------------------------------------------------------------------------
 
+-- "Horde" or "Alliance" while the panel is previewed as that side
+-- (/warkit side); nil otherwise. Never saved.
+local previewSide = nil
+
 local function readState()
   local state = { marks = {}, standings = {}, equipped = {} }
 
   local _, classToken = api(nil, "UnitClass", "player")
   state.class = classToken
-  local side = api(nil, "UnitFactionGroup", "player")
+  local side = previewSide or api(nil, "UnitFactionGroup", "player")
   state.side = side == "Horde" and "H" or side == "Alliance" and "A" or nil
   state.level = tonumber((api(nil, "UnitLevel", "player"))) or 60
   state.gold = tonumber((api(nil, "GetMoney"))) or 0
@@ -576,6 +580,9 @@ local function box(frame, r, g, b, a, edge, thickness)
   return bg, edges
 end
 
+-- Where the addon's own images are.
+local ADDON_ART = "Interface\\AddOns\\Warkit\\"
+
 -- A texture showing one of the game's own atlas pieces, or nil when this
 -- client does not have it. Returns the texture and the piece's size.
 local function atlasTexture(parent, name, layer, sublevel)
@@ -593,7 +600,8 @@ end
 
 -- Like atlasTexture, but with a share of the piece cut off its left and right
 -- sides (0..1). Returns the texture and the size of what is left.
-local function atlasPiece(parent, name, layer, cutLeft, cutRight)
+local function atlasPiece(parent, name, layer, cutLeft, cutRight, cutTop, cutBottom)
+  cutTop, cutBottom = cutTop or 0, cutBottom or 0
   local info = api("C_Texture", "GetAtlasInfo", name)
   if type(info) ~= "table" then return nil end
   local file = info.file or info.filename
@@ -604,8 +612,9 @@ local function atlasPiece(parent, name, layer, cutLeft, cutRight)
   local texture = parent:CreateTexture(nil, layer or "ARTWORK")
   texture:SetTexture(file)
   local span = r - l
-  texture:SetTexCoord(l + span * cutLeft, r - span * cutRight, top, bottom)
-  return texture, width * (1 - cutLeft - cutRight), height
+  local rise = bottom - top
+  texture:SetTexCoord(l + span * cutLeft, r - span * cutRight, top + rise * cutTop, bottom - rise * cutBottom)
+  return texture, width * (1 - cutLeft - cutRight), height * (1 - cutTop - cutBottom)
 end
 
 -- The game's wooden window frame around a window, when the client has it.
@@ -834,7 +843,19 @@ end
 local function refreshCard(state, nextList)
   if not card or not card:IsShown() then return end
   local look = lookOf(state)
-  if not ui.cardRibbon then fill(ui.cardBanner.bg, look.dark[1], look.dark[2], look.dark[3], 0.95) end
+  local shown = ui.cardArt[state.side or ""]
+  for _, entry in pairs(ui.cardArt) do
+    if entry == shown then entry.frame:Show() else entry.frame:Hide() end
+  end
+  ui.cardBanner:ClearAllPoints()
+  ui.cardBanner:SetPoint("TOP", card, "TOP", 0, shown and shown.bannerTop or -44)
+  local ribbon = shown and shown.ribbon or false
+  fill(ui.cardBanner.bg, look.dark[1], look.dark[2], look.dark[3], 0.95)
+  if ribbon then ui.cardBanner.bg:Hide() else ui.cardBanner.bg:Show() end
+  for _, edge in ipairs(ui.cardBanner.edges) do
+    if ribbon then edge:Hide() else edge:Show() end
+  end
+  if shown and shown.header then ui.cardCrestFrame:Hide() else ui.cardCrestFrame:Show() end
   ui.cardCrest:SetTexture(look.icon)
 
   local chosen
@@ -893,26 +914,62 @@ local function buildCard()
   ui.cardCrest:SetPoint("BOTTOMRIGHT", crestFrame, "BOTTOMRIGHT", -2, 2)
 
   -- The game's own faction header and title ribbon, when the client has them.
-  local side = api(nil, "UnitFactionGroup", "player")
-  if side == "Horde" or side == "Alliance" then
+  -- Both sides are built; refreshCard shows the one of the player's side.
+  ui.cardCrestFrame = crestFrame
+  ui.cardArt = {}
+  for _, side in ipairs({ "Horde", "Alliance" }) do
     local art = CreateFrame("Frame", nil, card)
     art:SetAllPoints(card)
     art:SetFrameLevel(card:GetFrameLevel() + 4)
-    local header, headerWidth, headerHeight = atlasTexture(art, "UI-Frame-" .. side .. "-Header", "ARTWORK")
-    if header then
-      local width = CARD_WIDTH + 50
-      local height = width * headerHeight / headerWidth
-      header:SetSize(width, height)
-      header:SetPoint("CENTER", card, "TOP", 0, height * 0.12)
-      crestFrame:Hide()
+    art:Hide()
+    local entry = { frame = art }
+    if side == "Horde" then
+      -- The game's own spiked header.
+      local header, headerWidth, headerHeight = atlasTexture(art, "UI-Frame-Horde-Header", "ARTWORK")
+      if header then
+        local width = CARD_WIDTH + 50
+        local height = width * headerHeight / headerWidth
+        header:SetSize(width, height)
+        header:SetPoint("CENTER", card, "TOP", 0, height * 0.12)
+        entry.header = true
+        entry.bannerTop = -44
+      end
+    else
+      -- Warkit's own winged bar (alliance_header.tga, 512 x 128, the card's
+      -- edge on row 92), with the lion shield cut out of the game's header.
+      local scale = 340 / 480
+      local bar = art:CreateTexture(nil, "ARTWORK")
+      bar:SetTexture(ADDON_ART .. "alliance_header")
+      bar:SetSize(512 * scale, 128 * scale)
+      bar:SetPoint("TOP", card, "TOP", 0, 92 * scale)
+      entry.header = true
+      entry.bannerTop = -56
+      local shield, shieldWidth, shieldHeight = atlasPiece(art, "UI-Frame-Alliance-Header", "OVERLAY", 0.365, 0.37, 0, 0.14)
+      if shield then
+        local height = 86
+        shield:SetSize(height * shieldWidth / shieldHeight, height)
+        shield:SetPoint("TOP", card, "TOP", 0, height * 0.5)
+        -- Keeps the shield's outline only: the cut is a rectangle with a
+        -- little of the game piece's wings in its corners.
+        local masked = false
+        if type(art.CreateMaskTexture) == "function" and type(shield.AddMaskTexture) == "function" then
+          masked = pcall(function()
+            local mask = art:CreateMaskTexture()
+            if type(mask) ~= "table" then return end
+            mask:SetTexture(ADDON_ART .. "alliance_shield_mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetAllPoints(shield)
+            shield:AddMaskTexture(mask)
+          end)
+        end
+        if not masked then shield:Hide() end
+      end
     end
-    local banner = ui.cardBanner
     -- The faction's three-piece title ribbon. Each piece is cut a little at
     -- its joining side, so the pieces meet without a seam.
     local banner = ui.cardBanner
-    local left, leftWidth, leftHeight = atlasPiece(banner, "UI-Frame-" .. side .. "-TitleLeft", "BORDER", 0, 0.08)
-    local right, rightWidth, rightHeight = atlasPiece(banner, "UI-Frame-" .. side .. "-TitleRight", "BORDER", 0.08, 0)
-    local middle = atlasPiece(banner, "_UI-Frame-" .. side .. "-TitleMiddle", "BORDER", 0.2, 0.2)
+    local left, leftWidth, leftHeight = atlasPiece(art, "UI-Frame-" .. side .. "-TitleLeft", "BORDER", 0, 0.08)
+    local right, rightWidth, rightHeight = atlasPiece(art, "UI-Frame-" .. side .. "-TitleRight", "BORDER", 0.08, 0)
+    local middle = atlasPiece(art, "_UI-Frame-" .. side .. "-TitleMiddle", "BORDER", 0.2, 0.2)
     if left and right and middle then
       local height = 50
       left:SetSize(height * leftWidth / leftHeight, height)
@@ -921,15 +978,19 @@ local function buildCard()
       right:SetPoint("RIGHT", banner, "RIGHT", 10, 0)
       middle:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
       middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 0, 0)
-      banner.bg:Hide()
-      for _, edge in ipairs(banner.edges) do edge:Hide() end
-      ui.cardRibbon = true
+      entry.ribbon = true
     else
       if left then left:Hide() end
       if right then right:Hide() end
       if middle then middle:Hide() end
     end
+    ui.cardArt[side == "Horde" and "H" or "A"] = entry
   end
+  -- The title stands above the ribbon art.
+  local titleLayer = CreateFrame("Frame", nil, card)
+  titleLayer:SetAllPoints(ui.cardBanner)
+  titleLayer:SetFrameLevel(card:GetFrameLevel() + 6)
+  ui.cardBannerText:SetParent(titleLayer)
 
   ui.cardSlot = label(card, "GameFontNormal")
   ui.cardSlot:SetPoint("TOP", ui.cardBanner, "BOTTOM", 0, -12)
@@ -1507,6 +1568,16 @@ function Warkit_ToggleWindow()
   else
     window:Show()
   end
+end
+
+-- Shows the panel as the given side ("horde" or "alliance"), or as the
+-- character's own side again with anything else. For checking the look only.
+function Warkit_PreviewSide(name)
+  name = type(name) == "string" and name:lower() or ""
+  previewSide = name == "horde" and "Horde" or name == "alliance" and "Alliance" or nil
+  say(previewSide and ("showing the panel as " .. previewSide .. ". /warkit side off ends it.") or "showing the panel as your own side.")
+  if not window and not pcall(build) then return end
+  if window and not window:IsShown() then window:Show() else pcall(refresh) end
 end
 
 ------------------------------------------------------------------------------
