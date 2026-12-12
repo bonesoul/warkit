@@ -852,6 +852,12 @@ local function requestSave(reason)
   pcall(frame.SetScript, frame, "OnUpdate", onUpdate)
 end
 
+-- Called when the window opens: saves like an event does, a moment later and
+-- not more often than the events may.
+function Warkit_RequestSave(reason)
+  requestSave(reason or "window")
+end
+
 local function onEvent(_, event)
   if event == "BANKFRAME_OPENED" then
     bankOpen = true

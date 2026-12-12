@@ -37,6 +37,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 - Every card of the Paths tab has a thin progress bar under its text: how much of the honor or marks you
   hold, how far you are to the rank or the standing, and for a reward the share of its whole price. The bar is
   red, then orange, then yellow as it fills, and green when that step is done.
+- Opening the window, with `/warkit` or the minimap button, saves your data, so the saved file is as fresh as
+  what the window shows.
 - The window can be resized: drag the grip in its bottom right corner to any width and height. A larger window
   shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on
   the grip brings back the usual size. The usual size is larger than the window used to be.
@@ -55,7 +57,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   battleground factions and your gear in short. A click on a battleground opens its rewards on the Paths tab.
 - The Guide tab is now the About tab: the addon's version, author and source, the guild it comes from with its
   website, the commands, where the data comes from, and how assistants such as GrokBot, Claude Duet and ChatGPT
-  dots can use your saved data, which Warkit also saves on its own when your progress changes. An address can
+  dots can use your saved data, which Warkit also saves on its own when your progress changes or the window
+  opens. An address can
   be copied: click it and press Ctrl+C.
 - The Settings tab no longer has a button for the window's position.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.

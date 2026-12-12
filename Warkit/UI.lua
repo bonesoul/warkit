@@ -1606,8 +1606,8 @@ local function buildAboutPage(page)
     .. assistant("grokbot", "GrokBot") .. ", " .. assistant("claude", "Claude Duet") .. " and " .. assistant("chatgpt", "ChatGPT dots")
     .. " can read it and make your PvP gearing plan: what to buy now, what to save for and where to farm it.")
   y = y + tall(text, 54) + 8
-  text = paragraph(right, y, "Warkit saves on its own: when you log in or out, and a moment after your honor, rank, kills, "
-    .. "reputation, bags or gear change. /warkit dump saves at once.")
+  text = paragraph(right, y, "Warkit saves on its own: when you log in or out, when you open this window, and a moment after "
+    .. "your honor, rank, kills, reputation, bags or gear change. /warkit dump saves at once.")
   y = y + tall(text, 36) + 10
   for index, spec in ipairs({
     { "1.  Get the file on disk", "/reload, or log out" },
@@ -3616,6 +3616,10 @@ local function build()
   window:SetScript("OnShow", function()
     setLayer()
     selectTab(currentTab)
+    -- Opening the window saves the data, so the file is as fresh as what
+    -- the window shows.
+    local save = _G.Warkit_RequestSave
+    if type(save) == "function" then pcall(save, "window") end
   end)
   local sinceCheck = 0
   window:SetScript("OnUpdate", function(_, elapsed)

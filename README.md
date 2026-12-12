@@ -89,8 +89,8 @@ Any other script can read the file too: it is plain, flat Lua.
 
 `/wk` works in place of `/warkit`.
 
-The addon also saves by itself on login, on honor, reputation, gear and bag changes, when the bank opens and on
-logout, at most once every 5 seconds.
+The addon also saves by itself on login, when its window opens, on honor, reputation, gear and bag changes, when
+the bank opens and on logout, at most once every 5 seconds.
 
 ## Where the data is
 
