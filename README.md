@@ -54,6 +54,8 @@ Any other script can read the file too: it is plain, flat Lua.
 - `/warkit show` opens the progression window: slot by slot, the PvP rewards your character can use that beat what
   is equipped, with the price of each and what you still need (honor, Marks of Honor, gold, PvP rank or
   reputation standing). Hover a row for the item tooltip.
+- `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
+  around the minimap.
 - `/warkit dump` saves now, without waiting for the next event.
 
 `/wk` works in place of `/warkit`.

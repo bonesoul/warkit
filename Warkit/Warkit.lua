@@ -993,8 +993,11 @@ local function slash(message)
   elseif command == "show" or command == "ui" or command == "gear" then
     local toggle = _G.Warkit_ToggleWindow
     if type(toggle) == "function" then toggle() else say("the progression window did not load.") end
+  elseif command == "minimap" then
+    local toggle = _G.Warkit_ToggleMinimapButton
+    if type(toggle) == "function" then toggle() else say("the minimap button did not load.") end
   else
-    say("/warkit - summary; /warkit show - progression window; /warkit dump - save now. /wk works too.")
+    say("/warkit - summary; /warkit minimap - show or hide the minimap button; /warkit show - progression window; /warkit dump - save now. /wk works too.")
   end
 end
 

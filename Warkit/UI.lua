@@ -529,3 +529,97 @@ function Warkit_ToggleWindow()
   end
   if window:IsShown() then window:Hide() else window:Show() end
 end
+
+------------------------------------------------------------------------------
+-- Minimap button
+------------------------------------------------------------------------------
+
+local ICON = "Interface\\AddOns\\Warkit\\icon"
+local minimapButton
+
+local function settings()
+  if type(WarkitSettings) ~= "table" then WarkitSettings = {} end
+  return WarkitSettings
+end
+
+local function placeMinimapButton()
+  if not minimapButton or not Minimap then return end
+  local angle = math.rad(tonumber(settings().minimapAngle) or 215)
+  local radius = (Minimap:GetWidth() or 140) / 2 + 6
+  minimapButton:ClearAllPoints()
+  minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
+end
+
+-- While dragging, the button follows the cursor around the minimap's edge.
+local function followCursor()
+  local scale = Minimap:GetEffectiveScale() or 1
+  local centerX, centerY = Minimap:GetCenter()
+  local cursorX, cursorY = GetCursorPosition()
+  if not centerX or not cursorX or scale == 0 then return end
+  settings().minimapAngle = math.deg(math.atan2(cursorY / scale - centerY, cursorX / scale - centerX))
+  placeMinimapButton()
+end
+
+local function buildMinimapButton()
+  if minimapButton or not Minimap then return end
+  local button = CreateFrame("Button", "WarkitMinimapButton", Minimap)
+  button:SetSize(32, 32)
+  button:SetFrameStrata("MEDIUM")
+  button:SetFrameLevel(8)
+  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  button:RegisterForDrag("LeftButton")
+
+  local icon = button:CreateTexture(nil, "BACKGROUND")
+  icon:SetSize(20, 20)
+  icon:SetPoint("CENTER", button, "CENTER", 0, 0)
+  icon:SetTexture(ICON)
+
+  local border = button:CreateTexture(nil, "OVERLAY")
+  border:SetSize(54, 54)
+  border:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+  border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+  button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+  button:SetScript("OnClick", function() Warkit_ToggleWindow() end)
+  button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", function() pcall(followCursor) end) end)
+  button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+  button:SetScript("OnEnter", function(self)
+    if not GameTooltip then return end
+    pcall(function()
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:AddLine("Warkit")
+      GameTooltip:AddLine("Click to open your PvP gear plan.", 1, 1, 1)
+      GameTooltip:AddLine("Drag to move this button.", 0.6, 0.6, 0.6)
+      GameTooltip:Show()
+    end)
+  end)
+  button:SetScript("OnLeave", function()
+    if GameTooltip then pcall(GameTooltip.Hide, GameTooltip) end
+  end)
+
+  minimapButton = button
+  placeMinimapButton()
+  if settings().minimapHidden then button:Hide() end
+end
+
+-- /warkit minimap: shows or hides the minimap button.
+function Warkit_ToggleMinimapButton()
+  local hidden = not settings().minimapHidden
+  settings().minimapHidden = hidden
+  if not minimapButton then pcall(buildMinimapButton) end
+  if minimapButton then
+    if hidden then minimapButton:Hide() else minimapButton:Show() end
+  end
+  say("minimap button " .. (hidden and "hidden" or "shown") .. ".")
+end
+
+-- The addon list's own button (clients that have the addon compartment).
+function Warkit_OnAddonCompartmentClick()
+  Warkit_ToggleWindow()
+end
+
+-- Saved settings are loaded by the time PLAYER_LOGIN fires.
+local loader = CreateFrame("Frame")
+loader:SetScript("OnEvent", function() pcall(buildMinimapButton) end)
+pcall(loader.RegisterEvent, loader, "PLAYER_LOGIN")
