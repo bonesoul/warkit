@@ -177,9 +177,9 @@ Islands, and the battleground quest rewards.
 
 **Where do the prices come from?**
 The reward list ships inside the addon. Item lists and honor and mark costs come from
-[AllTheThings](https://github.com/ATTWoWAddon/AllTheThings); item facts, gold prices and required standings come
-from the WoW Forever client tables; required PvP ranks come from Wowhead. Prices can change with a game update,
-so the vendor is the final word.
+[AllTheThings](https://github.com/ATTWoWAddon/AllTheThings); item facts, gold prices, required standings and
+required PvP ranks come from the WoW Forever client tables. Prices can change with a game update, so the vendor is
+the final word.
 
 **Does it go online?**
 No. Nothing is fetched while you play.
@@ -223,9 +223,9 @@ guides.
 
 - Item lists, sides, classes, honor and mark costs and battleground quests:
   [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings), MIT License, Copyright (c) AllTheThings WoW Addon.
-- Item facts, gold prices and required standings: the WoW Forever client tables, read through
+- Item facts, gold prices, required standings and PvP ranks: the WoW Forever client tables, read through
   [wago.tools](https://wago.tools).
-- Required PvP ranks, and the facts of items the client tables have no row for:
+- The facts of items the client tables have no row for:
   [Wowhead's WoW Forever database](https://www.wowhead.com/forever).
 
 ## For developers

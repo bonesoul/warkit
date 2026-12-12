@@ -89,23 +89,6 @@ var standingIDs = map[string]int{
 	"NEUTRAL": 4, "FRIENDLY": 5, "HONORED": 6, "REVERED": 7, "EXALTED": 8,
 }
 
-// PvP rank needed to buy each Emboldened Seal, by the slot it upgrades
-// (inventory type). Not in the client data (RequiredPVPRank is 0 for every
-// Forever item) and not in AllTheThings. Wowhead's tooltip has it, and that is
-// what is written; this table is what is used when Wowhead names no rank, and a
-// difference between the two is reported. An epic Premier piece takes its rank
-// from its seal.
-var sealRanks = map[int]int{
-	9:  8,  // wrist
-	6:  8,  // waist
-	8:  9,  // feet
-	10: 10, // hands
-	3:  12, // shoulder
-	7:  12, // legs
-	1:  13, // head
-	5:  13, // chest
-}
-
 // Word in a seal's name to the inventory type it upgrades.
 var sealSlots = []struct {
 	Word string
@@ -116,20 +99,25 @@ var sealSlots = []struct {
 	{"Head", 1}, {"Helm", 1}, {"Chest", 5},
 }
 
-// PvP rank of the other honor vendor items, by words in the item name.
-// The first match wins. Used like sealRanks: when Wowhead names no rank.
-var nameRanks = []struct {
-	Word string
-	Rank int
+// What a rank reward stands for. The client's RenownRewards table lists what
+// each PvP rank unlocks ("Rank 8 Rewards": "Elite Wrist Upgrade"); the first
+// Word found in a reward's description says which items it means:
+//   - seal: the Emboldened Seal of the slot Inv, and with it the epic pieces
+//   - slot: the honor vendor items worn in inventory type Inv
+//   - tabard: a side's tabards, the dearer one for the higher rank
+//   - standard, mount, weapon: the battle standards, the mounts, the weapons
+//   - none: not in the data (the combat potions)
+//
+// A reward that matches no word is reported, so a new rank reward is noticed.
+var rewardKinds = []struct {
+	Word, Kind string
+	Inv        int
 }{
-	{"High Warlord's", 14}, {"Grand Marshal's", 14},
-	{"Senior Sergeant's Insignia", 4}, {"Master Sergeant's Insignia", 4},
-	{"Sergeant's Cloak", 3}, {"Sergeant's Cape", 3},
-	{"Greater Insignia of the", 2},
-	{"Scout's Tabard", 1}, {"Private's Tabard", 1},
-	{"Stone Guard's Herald", 6}, {"Knight's Colors", 6},
-	{"Battle Standard", 7},
-	{"Black War", 11}, {"Black Battlestrider", 11}, {"Red Skeletal Warhorse", 11},
+	{"Tabard", "tabard", 0}, {"Insignia", "slot", 12}, {"Cloak", "slot", 16}, {"Necklace", "slot", 2},
+	{"Battle Standard", "standard", 0}, {"Mount", "mount", 0}, {"Weapon", "weapon", 0},
+	{"Wrist", "seal", 9}, {"Waist", "seal", 6}, {"Boot", "seal", 8}, {"Glove", "seal", 10},
+	{"Leg", "seal", 7}, {"Shoulder", "seal", 3}, {"Chest", "seal", 5}, {"Helmet", "seal", 1},
+	{"Potion", "none", 0},
 }
 
 // Class bits of ItemSparse.AllowableClass.

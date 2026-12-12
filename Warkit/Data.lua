@@ -2,9 +2,9 @@
 -- Item lists, sides, classes, honor and mark costs and battleground quests:
 --   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,
 --   Copyright (c) AllTheThings WoW Addon.
--- Item facts, gold prices, required standings and the members of each set:
+-- Item facts, gold prices, required standings, PvP ranks and the members of each set:
 --   the WoW Forever client tables, build 1.60.1.71346, read through wago.tools.
--- PvP ranks, and the facts of items the client table has no row for:
+-- The facts of items the client's item table has no row for:
 --   Wowhead's WoW Forever database (https://www.wowhead.com/forever).
 -- Rewards no source lists in a readable place: tools/builddata/rules.go.
 --

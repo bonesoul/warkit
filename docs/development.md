@@ -9,15 +9,22 @@ shipped in the zip. Nothing is fetched while you play.
   and the battleground quests come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT
   License, Copyright (c) AllTheThings WoW Addon).
 - Item facts, gold prices and required standings come from the WoW Forever client tables, read through
-  [wago.tools](https://wago.tools). The game client is never downloaded. Two more of its tables are used as a
-  check on the item lists: `ItemSet` completes a Premier set when a piece of it is not listed, and the vendor
-  tables of the appearance collection must not name an item at a PvP vendor that the data file lacks.
-- The PvP rank an item needs is on no client table: it is read from the tooltip in the item feed of
-  [Wowhead's WoW Forever database](https://www.wowhead.com/forever). The same feed gives the facts of the
-  items that exist only as a server hotfix, which have no row in the client's item table.
+  [wago.tools](https://wago.tools) as CSV exports. The game client is never downloaded.
+- PvP ranks come from the client's `RenownRewards` table, which lists what each of the 14 ranks unlocks
+  ("Rank 8 Rewards": "Elite Wrist Upgrade"). `rules.go` says which items each of those lines stands for.
+- Two more client tables are a check on the item lists: `ItemSet` completes a Premier set when a piece of it
+  is not listed, and the vendor tables of the appearance collection must not name an item at a PvP vendor
+  that the data file lacks.
+- Items that exist only as a server hotfix have no row in the client's item table. Their facts are read from
+  the item feed of [Wowhead's WoW Forever database](https://www.wowhead.com/forever), one request per item.
+  With `-check` the builder also reads the rank in each Wowhead tooltip and reports where it differs from the
+  client's table.
 - `tools/builddata/rules.go` holds the few facts no source has in a readable place: the rewards of the
-  Gurubashi Arena, the two battle tabard quests, the consumables that are left out, and the ranks used when
-  Wowhead names none. The builder reports every difference between the two.
+  Gurubashi Arena, the two battle tabard quests and the consumables that are left out.
+
+What no client table holds is a vendor's stock with its honor and mark prices: the game server sends that
+when the vendor's window opens. The client's cost table has the price rows, but nothing in the client says
+which item uses which row, so the item-to-price link is the part that still comes from AllTheThings.
 
 A source that cannot be reached stops the run with an error, and the data file stays as it is.
 
