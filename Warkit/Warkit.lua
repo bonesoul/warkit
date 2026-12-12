@@ -979,7 +979,10 @@ local function slash(message)
     else
       say("could not save - " .. tostring(record))
     end
-  elseif command == "" then
+  elseif command == "" or command == "show" or command == "ui" or command == "gear" then
+    local toggle = _G.Warkit_ToggleWindow
+    if type(toggle) == "function" then toggle() else say("the Warkit window did not load.") end
+  elseif command == "summary" or command == "status" then
     local record = currentRecord()
     if not record then
       local saved, fresh = safeSave("manual")
@@ -990,14 +993,11 @@ local function slash(message)
       record = fresh
     end
     summary(record)
-  elseif command == "show" or command == "ui" or command == "gear" then
-    local toggle = _G.Warkit_ToggleWindow
-    if type(toggle) == "function" then toggle() else say("the Warkit window did not load.") end
   elseif command == "minimap" then
     local toggle = _G.Warkit_ToggleMinimapButton
     if type(toggle) == "function" then toggle() else say("the minimap button did not load.") end
   else
-    say("/warkit - summary; /warkit minimap - show or hide the minimap button; /warkit show - gear window; /warkit dump - save now. /wk works too.")
+    say("/warkit - the window; /warkit summary - a summary in chat; /warkit minimap - show or hide the minimap button; /warkit dump - save now. /wk works too.")
   end
 end
 

@@ -1,4 +1,4 @@
--- Warkit: the in-game window (/warkit show): one framed window with side
+-- Warkit: the in-game window (/warkit): one framed window with side
 -- tabs for the gear slots, the full gear list, honor and rank, the
 -- battleground reputations and a short guide.
 --
@@ -1097,6 +1097,8 @@ end
 -- The window
 ------------------------------------------------------------------------------
 
+-- The size the tabs are laid out for, and what follows from it. sizing.layout
+-- changes these when the window is resized; the tabs are then built again.
 local WIDTH, HEIGHT = 1000, 800
 local TITLE_HEIGHT, TOP_HEIGHT, FOOT_HEIGHT, PAD = 21, 48, 26, 22
 local BODY_WIDTH = WIDTH - 2 * PAD
@@ -1106,7 +1108,7 @@ local PANE_WIDTH = 450                     -- room is left beside a pane for a s
 local PANE_RIGHT = BODY_WIDTH / 2 + 12     -- where the right pane starts
 local TILE_HEIGHT, TILE_GAP = 104, 14
 local SECTION_GAP = 10
-local CLOSEST_ROWS = 11
+local CLOSEST_ROWS = 15                    -- at most; fewer when the window is not tall enough
 
 local TAB_ORDER = { "gear", "all", "rank", "rep", "guide", "changes", "settings" }
 local TAB_TITLES = { gear = "Gear", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", changes = "Changelog", settings = "Settings" }
@@ -1121,7 +1123,7 @@ local TAB_ICONS = {
 }
 
 local window
-local ui = {}            -- widgets of the frame itself: title, top bar, footer
+local ui = { suffix = "" } -- widgets of the frame itself: title, top bar, footer; suffix: see sizing.buildPages
 local pages = {}         -- [tab key] = { frame, refresh(state, slots, nextList, summary) }
 local tabs = {}          -- the side tabs, by tab key
 local currentTab = "gear"
@@ -1505,7 +1507,6 @@ end
 -- The full list on the left; the chosen reward, what is worn in its slot and
 -- the slot's other rewards on the right.
 
-local BOARD_WIDTH = PANE_WIDTH
 local BOARD_HEIGHTS = { header = 30, item = 62, plain = 24 }
 local BOARD_BAR_HEIGHT = 14
 
@@ -1534,11 +1535,11 @@ local function buildAllPage(page)
   local left, right = panes(page, 0, true)
 
   local _, y = headerAt(left, 0, "All Gear", "click a reward")
-  local scroll = scrollPane(left, "WarkitScroll")
+  local scroll = scrollPane(left, "WarkitScroll" .. ui.suffix)
   scroll:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y)
   scroll:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", 0, 0)
   local content = CreateFrame("Frame", nil, scroll)
-  content:SetSize(BOARD_WIDTH, 1)
+  content:SetSize(PANE_WIDTH, 1)
   scroll:SetScrollChild(content)
   local rows = {}
 
@@ -1546,9 +1547,9 @@ local function buildAllPage(page)
     local row = rows[index]
     if row then return row end
     row = CreateFrame("Button", nil, content)
-    row:SetWidth(BOARD_WIDTH)
+    row:SetWidth(PANE_WIDTH)
     row.band = stripe(row)
-    row.bar = statusBar(row, BOARD_WIDTH - 60, BOARD_BAR_HEIGHT, BAR_COLOURS.mid)
+    row.bar = statusBar(row, PANE_WIDTH - 60, BOARD_BAR_HEIGHT, BAR_COLOURS.mid)
     row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 5)
     fontSize(row.bar.text, 11)
     row.bar:Hide()
@@ -1878,7 +1879,7 @@ local function buildRankPage(page)
   -- rank, then the gear that needs it. The list scrolls.
   y = y + (MAX_RANK + 1) * ROW_HEIGHT + 6
   out.itemsBar, y = headerAt(right, y, "Rank Rewards", "click a rank above")
-  local itemScroll = scrollPane(right, "WarkitRankScroll")
+  local itemScroll = scrollPane(right, "WarkitRankScroll" .. ui.suffix)
   itemScroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y)
   itemScroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 0)
   local itemContent = CreateFrame("Frame", nil, itemScroll)
@@ -2260,8 +2261,8 @@ local function buildGuidePage(page)
 
   _, y = headerAt(right, y, "Commands")
   for index, spec in ipairs({
-    { "/warkit show", "this window" },
-    { "/warkit", "a summary in chat" },
+    { "/warkit", "this window" },
+    { "/warkit summary", "a summary in chat" },
     { "/warkit minimap", "show or hide the minimap button" },
     { "/warkit dump", "save your data now" },
   }) do
@@ -2309,7 +2310,7 @@ end
 -- scrolling list: a header bar per version (when `titled`), a gold line per
 -- group and one wrapped line per entry.
 local function changeList(pane, top, name, versions, titled)
-  local scroll = scrollPane(pane, name)
+  local scroll = scrollPane(pane, name .. ui.suffix)
   scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -top)
   scroll:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
   local content = CreateFrame("Frame", nil, scroll)
@@ -2463,7 +2464,7 @@ local function buildSettingsPage(page)
   for index, spec in ipairs({
     { "Version", version and tostring(version) or "?" },
     { "Reward data", "game build " .. (type(data) == "table" and data.build and tostring(data.build) or "?") },
-    { "Open this window", "/warkit show" },
+    { "Open this window", "/warkit" },
   }) do
     local line = statRow(right, PANE_WIDTH, index, spec[1])
     line:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
@@ -2670,13 +2671,16 @@ local function setLayer()
   if want ~= layerNow and pcall(window.SetFrameStrata, window, want) then layerNow = want end
 end
 
--- Resizing: the window keeps its layout and is scaled as a whole. A grip in
--- its bottom right corner is dragged; the top left corner stays where it is.
--- The size is kept in the settings. Its functions are
--- kept in one table: a file can only have 200 local names of its own.
+-- Resizing: a grip in the window's bottom right corner is dragged, and the
+-- window takes any width and height; its top left corner stays where it is.
+-- From the base size up, the tabs are laid out again for the new size. Below
+-- it the window is also scaled down as a whole, so nothing is cut off. The
+-- size is kept in the settings. All of it lives in one table: a file can only
+-- have 200 local names of its own.
 local sizing = {}
 do
-  local MIN_SCALE, MAX_SCALE = 0.6, 1.6
+  local BASE_WIDTH, BASE_HEIGHT = 1000, 800
+  local MIN_SCALE = 0.6
   local GRIP_ART = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-"
 
   -- A number a frame reports about itself (GetLeft, GetEffectiveScale ...), or nil.
@@ -2687,37 +2691,44 @@ do
     return ok and tonumber(value) or nil
   end
 
-  -- The largest scale at which the window fits the screen, and the scale it has
-  -- without a saved size: full size, or smaller on a screen it would not fit.
-  local function roomScale()
-    local roomWide, roomHigh = measure(UIParent, "GetWidth"), measure(UIParent, "GetHeight")
-    if not roomWide or not roomHigh or roomWide <= 0 or roomHigh <= 0 then return nil end
-    return math.min(roomWide / WIDTH, roomHigh / HEIGHT), math.min((roomWide - 120) / WIDTH, (roomHigh - 40) / HEIGHT)
+  -- Width and height of the screen in the interface's own units, or nil.
+  local function room()
+    local wide, high = measure(UIParent, "GetWidth"), measure(UIParent, "GetHeight")
+    if not wide or not high or wide <= 0 or high <= 0 then return nil end
+    return wide, high
   end
 
-  local function usualScale()
-    local _, fit = roomScale()
-    return fit and math.max(0.5, math.min(1, fit)) or 1
+  -- The size on the screen without a saved one: the base size, or smaller on a
+  -- screen it would not fit.
+  local function usualSize()
+    local wide, high = room()
+    local scale = 1
+    if wide then scale = math.min(1, (wide - 120) / BASE_WIDTH, (high - 40) / BASE_HEIGHT) end
+    return BASE_WIDTH * scale, BASE_HEIGHT * scale
   end
 
-  local function boundScale(scale)
-    local room = roomScale()
-    local most = room and math.max(MIN_SCALE, math.min(MAX_SCALE, room)) or MAX_SCALE
-    return math.max(MIN_SCALE, math.min(most, scale))
+  -- Turns a wanted size on the screen into what the window gets: its scale,
+  -- the width and height its tabs are laid out for, and the wanted size after
+  -- it is held between the smallest size and the screen.
+  local function fit(wide, high)
+    local least = { BASE_WIDTH * MIN_SCALE, BASE_HEIGHT * MIN_SCALE }
+    local roomWide, roomHigh = room()
+    if roomWide then wide, high = math.min(wide, roomWide), math.min(high, roomHigh) end
+    wide, high = math.max(least[1], wide), math.max(least[2], high)
+    local scale = math.min(1, wide / BASE_WIDTH, high / BASE_HEIGHT)
+    return scale, math.floor(wide / scale + 0.5), math.floor(high / scale + 0.5), wide, high
   end
 
-  -- Gives the window a scale and keeps its top left corner at a place on the
-  -- screen, given in screen pixels.
-  local function placeScaled(scale, left, top, parentScale)
-    if not pcall(window.SetScale, window, scale) then return end
-    local unit = scale * parentScale
-    pcall(function()
-      window:ClearAllPoints()
-      window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / unit, top / unit)
-    end)
+  -- Sets the size the tabs are laid out for.
+  function sizing.layout(wide, high)
+    WIDTH, HEIGHT = math.max(BASE_WIDTH, wide), math.max(BASE_HEIGHT, high)
+    BODY_WIDTH = WIDTH - 2 * PAD
+    BODY_HEIGHT = HEIGHT - BODY_TOP - FOOT_HEIGHT - 14
+    PANE_WIDTH = math.floor(BODY_WIDTH / 2) - 28
+    PANE_RIGHT = math.floor(BODY_WIDTH / 2) + 12
   end
 
-  -- Where the window is now: its scale, the screen's scale, and its corners in
+  -- Where the window is now: the screen's scale and the window's corners in
   -- screen pixels. nil when the client does not say.
   local function windowPlace()
     local effective, parentScale = measure(window, "GetEffectiveScale"), measure(UIParent, "GetEffectiveScale")
@@ -2726,12 +2737,68 @@ do
     if not (effective and parentScale and left and top and right and bottom) then return nil end
     if effective <= 0 or parentScale <= 0 then return nil end
     return {
-      scale = effective / parentScale, parentScale = parentScale,
+      parentScale = parentScale,
       left = left * effective, top = top * effective, right = right * effective, bottom = bottom * effective,
     }
   end
 
-  local function buildGrip(parent, level)
+  -- Gives the window a scale and a size; with a place, its top left corner
+  -- stays at that place on the screen.
+  local function apply(scale, wide, high, place)
+    pcall(window.SetScale, window, scale)
+    pcall(window.SetSize, window, wide, high)
+    if not place then return end
+    local unit = scale * place.parentScale
+    pcall(function()
+      window:ClearAllPoints()
+      window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", place.left / unit, place.top / unit)
+    end)
+  end
+
+  -- The size the window opens with: the one it was dragged to, else the usual one.
+  function sizing.start()
+    local saved = settings()
+    local wide, high = tonumber(saved.width), tonumber(saved.height)
+    if not (wide and high and wide > 0 and high > 0) then wide, high = usualSize() end
+    local scale, layoutWide, layoutHigh = fit(wide, high)
+    sizing.layout(layoutWide, layoutHigh)
+    apply(scale, WIDTH, HEIGHT)
+  end
+
+  -- Builds the pages, one per side tab, for the size of sizing.layout. Pages
+  -- of an earlier size are hidden and left behind: a frame cannot be removed.
+  -- Their named frames keep their names, so later ones get a number added.
+  local built = 0
+  function sizing.buildPages()
+    for key, page in pairs(pages) do
+      if page.frame then pcall(page.frame.Hide, page.frame) end
+      pages[key] = nil
+    end
+    built = built + 1
+    ui.suffix = built > 1 and tostring(built) or ""
+    local builders = { gear = buildGearPage, all = buildAllPage, rank = buildRankPage, rep = buildRepPage,
+      guide = buildGuidePage, changes = buildChangelogPage, settings = buildSettingsPage }
+    for _, key in ipairs(TAB_ORDER) do
+      local frame = CreateFrame("Frame", nil, window)
+      frame:SetSize(BODY_WIDTH, BODY_HEIGHT)
+      frame:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -BODY_TOP)
+      frame:Hide()
+      local page = builders[key](frame)
+      page.frame = frame
+      pages[key] = page
+    end
+  end
+
+  -- Lays the window out for a wanted size on the screen and shows the tab again.
+  local function resize(wide, high, place)
+    local scale, layoutWide, layoutHigh = fit(wide, high)
+    sizing.layout(layoutWide, layoutHigh)
+    apply(scale, WIDTH, HEIGHT, place)
+    sizing.buildPages()
+    selectTab(currentTab)
+  end
+
+  function sizing.grip(parent, level)
     local grip = CreateFrame("Button", nil, parent)
     grip:SetSize(16, 16)
     grip:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -5, 5)
@@ -2740,17 +2807,23 @@ do
     pcall(grip.SetHighlightTexture, grip, GRIP_ART .. "Highlight")
     pcall(grip.SetPushedTexture, grip, GRIP_ART .. "Down")
     grip.tip = "Resize"
-    grip.tipMore = "Drag to make the window larger or smaller. Right-click for the usual size."
+    grip.tipMore = "Drag to change the window's width and height. Right-click for the usual size."
     grip:SetScript("OnEnter", showTip)
     grip:SetScript("OnLeave", hideTip)
+    -- The size, shown in the middle of the window while it is dragged.
+    local note = label(parent, "name")
+    note:SetPoint("CENTER", window, "CENTER", 0, 0)
+    note:Hide()
 
     local drag
     grip:SetScript("OnMouseDown", function(_, button)
+      if drag then return end
       if button == "RightButton" then
         -- Back to the usual size.
-        local place = windowPlace()
-        settings().scale = nil
-        if place then placeScaled(usualScale(), place.left, place.top, place.parentScale) end
+        local saved = settings()
+        saved.width, saved.height, saved.scale = nil, nil, nil
+        local wide, high = usualSize()
+        resize(wide, high, windowPlace())
         return
       end
       local place = windowPlace()
@@ -2760,11 +2833,24 @@ do
       -- Where the cursor holds the corner, so the corner does not jump to it.
       place.grabX, place.grabY = cursorX - place.right, cursorY - place.bottom
       drag = place
+      -- The tab is laid out for the old size: it comes back when the drag ends.
+      local page = pages[currentTab]
+      if page and page.frame then pcall(page.frame.Hide, page.frame) end
+      note:SetText("")
+      note:Show()
     end)
     local function stop()
-      if not drag then return end
-      settings().scale = drag.scale
+      local done = drag
+      if not done then return end
       drag = nil
+      note:Hide()
+      if done.wide then
+        local saved = settings()
+        saved.width, saved.height, saved.scale = done.wide, done.high, nil
+        resize(done.wide, done.high, done)
+      else
+        selectTab(currentTab)
+      end
     end
     grip:SetScript("OnMouseUp", stop)
     grip:SetScript("OnHide", stop)
@@ -2773,16 +2859,16 @@ do
       local cursorX, cursorY = api(nil, "GetCursorPosition")
       cursorX, cursorY = tonumber(cursorX), tonumber(cursorY)
       if not cursorX or not cursorY then return end
-      local wide = (cursorX - drag.grabX - drag.left) / WIDTH
-      local high = (drag.top - (cursorY - drag.grabY)) / HEIGHT
-      local scale = boundScale(math.max(wide, high) / drag.parentScale)
-      if math.abs(scale - drag.scale) < 0.002 then return end
-      drag.scale = scale
-      placeScaled(scale, drag.left, drag.top, drag.parentScale)
+      local scale, layoutWide, layoutHigh, wide, high = fit(
+        (cursorX - drag.grabX - drag.left) / drag.parentScale,
+        (drag.top - (cursorY - drag.grabY)) / drag.parentScale)
+      if wide == drag.wide and high == drag.high then return end
+      drag.wide, drag.high = wide, high
+      apply(scale, layoutWide, layoutHigh, drag)
+      note:SetText(math.floor(wide + 0.5) .. " x " .. math.floor(high + 0.5))
     end)
     return grip
   end
-  sizing.bound, sizing.usual, sizing.grip = boundScale, usualScale, buildGrip
 end
 
 local function build()
@@ -2792,11 +2878,7 @@ local function build()
   window:SetFrameStrata(LOW_LAYER)
   layerNow = LOW_LAYER
   setLayer()
-  -- The size it was dragged to; else full size, or smaller on a screen it
-  -- would not fit.
-  local saved = tonumber(settings().scale)
-  local scale = saved and sizing.bound(saved) or sizing.usual()
-  if scale ~= 1 then pcall(window.SetScale, window, scale) end
+  sizing.start()
   makeMovable(window)
 
   -- Dark wood inside the frame.
@@ -2878,18 +2960,7 @@ local function build()
   credit:SetText((version and ("Warkit " .. tostring(version) .. DOT) or "")
     .. "game build " .. (type(data) == "table" and data.build and tostring(data.build) or "?"))
 
-  -- The pages, one per side tab.
-  local builders = { gear = buildGearPage, all = buildAllPage, rank = buildRankPage, rep = buildRepPage,
-    guide = buildGuidePage, changes = buildChangelogPage, settings = buildSettingsPage }
-  for _, key in ipairs(TAB_ORDER) do
-    local frame = CreateFrame("Frame", nil, window)
-    frame:SetSize(BODY_WIDTH, BODY_HEIGHT)
-    frame:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -BODY_TOP)
-    frame:Hide()
-    local page = builders[key](frame)
-    page.frame = frame
-    pages[key] = page
-  end
+  sizing.buildPages()
 
   -- Side tabs on the right edge.
   local previous
@@ -2927,7 +2998,7 @@ local function build()
   window:Hide()
 end
 
--- Called by the /warkit show command.
+-- Called by the /warkit command.
 function Warkit_ToggleWindow()
   if not window then
     local ok, err = pcall(build)

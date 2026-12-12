@@ -1,6 +1,6 @@
 # Warkit
 
-Your PvP gear plan for **WoW Forever**, in game. `/warkit show` lists, slot by slot, every honor vendor,
+Your PvP gear plan for **WoW Forever**, in game. `/warkit` lists, slot by slot, every honor vendor,
 battleground reputation and battleground quest reward your character can use that beats what you have equipped,
 with its price and what you still need: honor, Marks of Honor, gold, PvP rank or reputation standing.
 
@@ -83,8 +83,8 @@ Any other script can read the file too: it is plain, flat Lua.
 
 ## Commands
 
-- `/warkit` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
-- `/warkit show` opens the window. The tabs on its right edge switch pages:
+- `/warkit` opens the window. Drag the grip in its bottom right corner to resize it; a right-click on the grip
+  brings back the usual size. The tabs on its right edge switch pages:
   - **Gear**: honor, the four Marks of Honor and your PvP rank on top; every gear slot with its best PvP reward
     and that reward's status (Ready, Quest, the share of the price you hold, or Best when nothing beats what you
     wear); the next upgrade with its price, what you still need and where it comes from; and the closest upgrade
@@ -99,6 +99,8 @@ Any other script can read the file too: it is plain, flat Lua.
   - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
+- `/warkit summary` prints a short summary in chat: title, Honor Points, kills, battleground reputations, marks,
+  gear and bags.
 - `/warkit dump` saves now, without waiting for the next event.
 
 `/wk` works in place of `/warkit`.

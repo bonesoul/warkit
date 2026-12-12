@@ -27,7 +27,7 @@ The addon writes `WTF\Account\<ACCOUNT>\SavedVariables\Warkit.lua` inside the Wo
 ## 3. Build the PvP gear catalogue
 Data sources, in the order to try them:
 - **The addon's own reward list**: `Interface\AddOns\Warkit\Data.lua` next to the addon (also `Warkit/Data.lua` in https://github.com/bonesoul/warkit). It is a Lua table, `WarkitData`, with `items` (name, quality, item level, inventory type, classes, armor, side, source, honor, marks, gold in copper, PvP rank, faction and standing), `vendors` (name, side, map position) and `quests`. Its header comment explains every field. Start here: it already covers honor vendors, battleground reputation vendors and battleground quest rewards for both sides.
-- **The saved file** (step 1) for what the character holds and wears. The in-game panel (`/warkit show`) shows the same plan, so a screenshot of it is a quick cross-check.
+- **The saved file** (step 1) for what the character holds and wears. The in-game panel (`/warkit`) shows the same plan, so a screenshot of it is a quick cross-check.
 - **AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings, MIT): item lists, sides, classes, honor and mark costs, quests. The addon's list is built from it.
 - **The game client tables on wago.tools** (https://wago.tools/db2, the WoW Forever build): item facts, stats, gold prices, required standings, icons.
 - **A database site for the user's game version** for anything still missing, such as stats text and farming notes.

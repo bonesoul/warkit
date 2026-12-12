@@ -7,11 +7,14 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 ### New
 
-- The window can be resized: drag the grip in its bottom right corner to make it larger or smaller. The size is
-  remembered; a right-click on the grip brings back the usual size.
+- The window can be resized: drag the grip in its bottom right corner to any width and height. A larger window
+  shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on
+  the grip brings back the usual size.
 
 ### Changed
 
+- `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
+  `/warkit summary`.
 - Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of
   Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.
 - The honor and Marks of Honor tiles, the bottom line of the window and the Reputation tab show the same icons
