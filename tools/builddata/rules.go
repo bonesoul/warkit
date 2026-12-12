@@ -2,8 +2,10 @@ package main
 
 import "regexp"
 
-// Hand-kept facts that neither source carries. Everything else is read from
-// AllTheThings and the client tables on every run.
+// How the sources are read: which files, the ids of marks and factions, and
+// the words that tell one kind of vendor, seal or rank reward from another.
+// No price, vendor or reward is kept here: those are read from AllTheThings,
+// Wowhead and the client tables on every run.
 
 // The four Mark of Honor items, by the short key used in the data file.
 var markKeys = map[int]string{20558: "WSG", 20559: "AB", 20560: "AV", 274895: "DI"}

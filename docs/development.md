@@ -17,7 +17,8 @@ shipped in the zip. Nothing is fetched while you play.
   - the battleground quests and their rewards,
   - the Gurubashi Arena's treasure chest and the quest for its trinkets, from the file of Stranglethorn Vale,
     of which only what AllTheThings marks as PvP is read. The bag the chest's gear comes in is the one thing
-    listed in the chest that is not worn.
+    listed in the chest that is not worn. The data file marks these rewards `arena`, and the window lists
+    them under "Gurubashi Arena".
 
   For everything the client tables do hold, AllTheThings is the check: the builder reports each place where
   it differs from them or lacks what they have.
@@ -123,7 +124,8 @@ No item stops the run. An item the run cannot vouch for is left out of the data 
 The report names each one with the reason, and the workflow shows them on the run's page. A later run that
 can vouch for the item writes it again. These items are left out:
 
-- An item whose price in AllTheThings is no row of the client's cost table.
+- An item whose price in AllTheThings is no row of the client's cost table, or has a part that is neither
+  honor nor a mark of honor.
 - An item the client flags as bought for honor for which AllTheThings records no price, nor one price for
   the items of its quality, item level and slot, such as an item of a new item level; and an item of an honor
   vendor with no price at all.

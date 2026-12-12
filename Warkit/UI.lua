@@ -2354,7 +2354,7 @@ do
   -- treasure chest holds and what its quest gives. They belong to no
   -- battleground and to no rank. The same kind of list as paths.gearOf.
   function paths.arenaOf(state)
-    return paths.usableOf(function(item) return item.arena == true or item.src == "chest" end, state)
+    return paths.usableOf(function(item) return item.arena == true end, state)
   end
 
   -- The gear this character can use among the items `wanted` says yes to.
