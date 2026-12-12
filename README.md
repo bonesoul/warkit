@@ -94,7 +94,7 @@ Any other script can read the file too: it is plain, flat Lua.
     equipped, each with its price and what you still need, next to what you wear in that slot.
   - **Paths**: pick a gear slot and see its upgrades as a tree: what you wear on top, each reward under it, and
     under each reward the steps to it (rank, standing, honor, marks, gold, vendor or quest), coloured by how far
-    you are.
+    you are. Pick a rank in the same list to see the rewards that rank unlocks.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
     with what each gives and how much of your gear needs it. Click a rank to list its rewards.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
