@@ -10,12 +10,13 @@ import (
 )
 
 // Wowhead's WoW Forever database, read through its XML item feed: one small
-// file per item, made for programs to read. It has two things the other
-// sources lack: the PvP rank an item needs (a line of its tooltip), and the
-// facts of the items that exist only as server hotfixes, for which the client
-// table has no row.
+// file per item, made for programs to read. It has the facts of the items
+// that exist only as server hotfixes, for which the client table has no row.
+// Its tooltip also names the PvP rank an item needs: with -check that rank is
+// compared with the one of the client's RenownRewards table.
 //
-// Only a part of the items is looked up (see run), one request at a time.
+// Only the items without a client row are looked up (see run), and with
+// -check the ranked ones too, one request at a time.
 const wowheadItem = "https://www.wowhead.com/forever/item=%d&xml"
 
 // whItem is what the feed says about one item.

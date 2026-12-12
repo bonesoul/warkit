@@ -10,13 +10,15 @@
 //     required standings and to check each cost against the client's own cost
 //     rows; ItemSet to complete the Premier sets; the vendor tables of the
 //     appearance collection (client.go) to check what each vendor sells.
-//   - Wowhead's WoW Forever item feed (wowhead.go): the PvP rank an item needs,
-//     and the facts of items the client table has no row for.
+//     RenownRewards for the PvP rank each kind of reward needs.
+//   - Wowhead's WoW Forever item feed (wowhead.go): the facts of items the
+//     client table has no row for. With -check, also the PvP rank in each
+//     tooltip, to compare with the client's.
 //   - rules.go: the few hand-kept facts no source has in a form that can be
-//     read (rewards of the Gurubashi Arena, the tabard quests), and the ranks
-//     used when Wowhead names none.
+//     read (rewards of the Gurubashi Arena, the tabard quests), and which
+//     items each rank reward of the client's table stands for.
 //
-// Usage: go run . [-out path] [-cache dir] [-report]
+// Usage: go run . [-out path] [-cache dir] [-report] [-check]
 package main
 
 import (
@@ -47,6 +49,9 @@ const (
 // ---------------------------------------------------------------- fetching --
 
 var cacheDir string
+
+// checkRanks: also look every PvP rank up on Wowhead and report differences.
+var checkRanks bool
 
 // fetch returns the body of url. With -cache, a copy under the cache folder is
 // used when present and written when not.
@@ -495,6 +500,7 @@ func main() {
 	out := flag.String("out", filepath.FromSlash("../../Warkit/Data.lua"), "file to write")
 	flag.StringVar(&cacheDir, "cache", "", "folder to keep downloads in (reused when present)")
 	report := flag.Bool("report", false, "print coverage and warnings")
+	flag.BoolVar(&checkRanks, "check", false, "compare every PvP rank with the one in Wowhead's tooltip")
 	flag.Parse()
 
 	if err := run(*out, *report); err != nil {
@@ -760,29 +766,70 @@ func run(out string, report bool) error {
 		}
 	}
 
-	// rankOf returns the PvP rank an item needs: the one in Wowhead's tooltip,
-	// else the one rules.go has for it. The two are compared.
-	ranked := 0
-	rankOf := func(it *item, rule int) (int, error) {
+	// The PvP rank of each kind of reward, from the client's RenownRewards table.
+	ranks, unknownRewards, err := clientRanks(build)
+	if err != nil {
+		return err
+	}
+	for _, what := range unknownRewards {
+		warn("the client's rank reward %q matches no word of rules.go: its items get no rank", what)
+	}
+	// A side's tabards in the order of their price: the dearer one is the
+	// "elite" tabard of the higher rank.
+	tabardRank := map[int]int{}
+	for _, side := range []string{"H", "A"} {
+		var ids []int
+		for _, id := range sortedItems(items) {
+			if it := items[id]; it.Source == "honor" && it.Inv == 19 && it.Side == side {
+				ids = append(ids, id)
+			}
+		}
+		sort.SliceStable(ids, func(a, b int) bool { return items[ids[a]].Gold < items[ids[b]].Gold })
+		for i, id := range ids {
+			if i < len(ranks.Tabards) {
+				tabardRank[id] = ranks.Tabards[i]
+			}
+		}
+	}
+	// clientRank returns the rank the client's table gives an honor vendor item.
+	clientRank := func(it *item) int {
+		b := base[it.ID]
+		switch {
+		case it.Kind == "mount":
+			return ranks.Mount
+		case strings.Contains(it.Name, "Battle Standard"):
+			return ranks.Standard
+		case it.Inv == 19:
+			return tabardRank[it.ID]
+		case b.num("ClassID") == 2 || it.Inv == 14 || it.Inv == 23:
+			return ranks.Weapon
+		}
+		return ranks.Slot[it.Inv]
+	}
+
+	// rankOf settles an item's PvP rank: the one of the client's table. With
+	// -check, Wowhead's tooltip is read too and a difference is reported.
+	ranked, compared := 0, 0
+	rankOf := func(it *item, rank int) (int, error) {
+		ranked++
+		if rank == 0 {
+			warn("item %d %q: no rank reward of the client's table stands for it", it.ID, it.Name)
+		}
+		if !checkRanks {
+			return rank, nil
+		}
 		found, err := web.item(it.ID)
 		if err != nil {
 			return 0, err
 		}
-		ranked++
+		compared++
 		switch {
 		case !found.Found:
-			warn("item %d %q is not on Wowhead: its rank is the one of rules.go (%d)", it.ID, it.Name, rule)
-		case found.Rank == 0:
-			if rule != 0 {
-				warn("item %d %q: Wowhead names no rank, rules.go says %d; rules.go is used", it.ID, it.Name, rule)
-			}
-		default:
-			if rule != 0 && rule != found.Rank {
-				warn("item %d %q: Wowhead says rank %d, rules.go says %d; Wowhead is used", it.ID, it.Name, found.Rank, rule)
-			}
-			return found.Rank, nil
+			warn("item %d %q is not on Wowhead: its rank %d is not compared", it.ID, it.Name, rank)
+		case found.Rank != rank:
+			warn("item %d %q: the client's table gives rank %d, Wowhead's tooltip says %d; the client's table is used", it.ID, it.Name, rank, found.Rank)
 		}
-		return rule, nil
+		return rank, nil
 	}
 
 	// Seals: the slot each one upgrades, and its rank.
@@ -794,7 +841,7 @@ func run(out string, report bool) error {
 		}
 		for _, w := range sealSlots {
 			if strings.Contains(it.Name, w.Word) {
-				rank, err := rankOf(it, sealRanks[w.Inv])
+				rank, err := rankOf(it, ranks.Seal[w.Inv])
 				if err != nil {
 					return err
 				}
@@ -889,14 +936,7 @@ func run(out string, report bool) error {
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Source == "honor" && it.Rank == 0 && groupOf[id] == nil {
-			rule := 0
-			for _, r := range nameRanks {
-				if strings.Contains(it.Name, r.Word) {
-					rule = r.Rank
-					break
-				}
-			}
-			rank, err := rankOf(it, rule)
+			rank, err := rankOf(it, clientRank(it))
 			if err != nil {
 				return err
 			}
@@ -976,7 +1016,7 @@ func run(out string, report bool) error {
 		fmt.Printf("%d items are not in the client table (facts from Wowhead)\n", len(missing))
 		fmt.Printf("%d Premier set pieces were added from the client's ItemSet table\n", completed)
 		fmt.Printf("%d items are confirmed at their vendor by the client's vendor tables\n", len(confirmed))
-		fmt.Printf("%d items had their PvP rank looked up on Wowhead\n", ranked)
+		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table; %d compared with Wowhead\n", ranked, compared)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)
@@ -992,9 +1032,9 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("-- Item lists, sides, classes, honor and mark costs and battleground quests:\n")
 	b.WriteString("--   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,\n")
 	b.WriteString("--   Copyright (c) AllTheThings WoW Addon.\n")
-	b.WriteString("-- Item facts, gold prices, required standings and the members of each set:\n")
+	b.WriteString("-- Item facts, gold prices, required standings, PvP ranks and the members of each set:\n")
 	b.WriteString("--   the WoW Forever client tables, build " + build + ", read through wago.tools.\n")
-	b.WriteString("-- PvP ranks, and the facts of items the client table has no row for:\n")
+	b.WriteString("-- The facts of items the client's item table has no row for:\n")
 	b.WriteString("--   Wowhead's WoW Forever database (https://www.wowhead.com/forever).\n")
 	b.WriteString("-- Rewards no source lists in a readable place: tools/builddata/rules.go.\n")
 	b.WriteString("--\n")
