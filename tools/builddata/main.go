@@ -32,7 +32,7 @@
 //     Gurubashi Arena, the tabard quests), and which items each rank reward
 //     of the client's table stands for.
 //
-// Usage: go run . [-out path] [-cache dir] [-report] [-check] [-allow-lost ids]
+// Usage: go run . [-out path] [-cache dir] [-report] [-check]
 package main
 
 import (
@@ -69,10 +69,6 @@ var cacheDir string
 // checkRanks: also look every PvP rank up on Wowhead and report differences,
 // and with it the facts of every item asked about.
 var checkRanks bool
-
-// allowLost: the items, by id and separated by commas, that may lose a part
-// of the price the old file has.
-var allowLost string
 
 // fetch returns the body of url. With -cache, a copy under the cache folder is
 // used when present and written when not.
@@ -625,7 +621,6 @@ func main() {
 	flag.StringVar(&cacheDir, "cache", "", "folder to keep downloads in (reused when present)")
 	report := flag.Bool("report", false, "print coverage and warnings")
 	flag.BoolVar(&checkRanks, "check", false, "compare every PvP rank with the one in Wowhead's tooltip, and those items' facts with Wowhead's")
-	flag.StringVar(&allowLost, "allow-lost", "", "item ids, separated by commas, that may lose a part of the price the file being replaced has")
 	flag.Parse()
 
 	if err := run(*out, *report); err != nil {
@@ -653,10 +648,16 @@ func run(out string, report bool) error {
 	}
 	var warnings []string
 	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
-	// A problem stops the run: the data it would write is wrong or cannot be
-	// vouched for, so the file stays as it is until a person has looked.
-	var problems []string
-	stop := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+	// An item this run cannot vouch for is left out of the data file, and the
+	// run goes on. skipped holds why, by item id.
+	skipped := map[int][]string{}
+	skipNames := map[int]string{}
+	skip := func(id int, format string, args ...any) {
+		if why := fmt.Sprintf(format, args...); !slices.Contains(skipped[id], why) {
+			skipped[id] = append(skipped[id], why)
+		}
+	}
+	unanswered := map[int]bool{} // items Wowhead gave no answer for in this run
 
 	sparse := map[int]row{}
 	for _, r := range sparseRows {
@@ -777,7 +778,7 @@ func run(out string, report bool) error {
 	for _, kind := range []string{"hall", "officer", "mounts", "bg"} {
 		for _, side := range []string{"H", "A"} {
 			if !slices.ContainsFunc(pvpVendors, func(v pvpVendor) bool { return v.Kind == kind && v.Side == side }) {
-				stop("AllTheThings names no vendor of the kind %q for %s; its files may have changed", kind, sideName[side])
+				warn("AllTheThings names no vendor of the kind %q for %s: its files may have changed, and the items of such a vendor may be missing", kind, sideName[side])
 			}
 		}
 	}
@@ -795,9 +796,14 @@ func run(out string, report bool) error {
 		if facts, ok = sparse[id]; ok {
 			return facts, true, nil
 		}
+		if unanswered[id] {
+			return nil, false, nil
+		}
 		found, err := web.item(id)
 		if err != nil {
-			return nil, false, err
+			unanswered[id] = true
+			warn("item %d has no row in the client table, and Wowhead gave no answer for it (%v): it is not built in this run", id, err)
+			return nil, false, nil
 		}
 		if !found.Found {
 			return nil, false, nil
@@ -871,7 +877,9 @@ func run(out string, report bool) error {
 			return err
 		}
 		if !known {
-			warn("item %d is listed by the client's %s but has no facts in the client table or on Wowhead; left out", id, by)
+			if !unanswered[id] {
+				warn("item %d is listed by the client's %s but has no facts in the client table or on Wowhead; left out", id, by)
+			}
 			dropped[id] = true
 			return nil
 		}
@@ -988,7 +996,9 @@ func run(out string, report bool) error {
 			return err
 		}
 		if !known {
-			warn("item %d %q is in AllTheThings but not in the client table or on Wowhead; left out", s.ID, s.Name)
+			if !unanswered[s.ID] {
+				warn("item %d %q is in AllTheThings but not in the client table or on Wowhead; left out", s.ID, s.Name)
+			}
 			dropped[s.ID] = true
 			continue
 		}
@@ -1090,7 +1100,8 @@ func run(out string, report bool) error {
 	// neither a client table nor AllTheThings lists: Wowhead is asked where
 	// it comes from. A quest makes it that quest's reward, a vendor an item
 	// of the battleground's vendors; with neither it is left out.
-	unsourced := map[int]bool{}
+	wowheadQuests := map[int][]int{} // quest -> the items Wowhead alone gives it to
+	wowheadMade := map[int]bool{}    // quests the data has from Wowhead alone
 	fromWowheadQuest := 0
 	for _, id := range sortedInts(sparse) {
 		r := sparse[id]
@@ -1105,16 +1116,33 @@ func run(out string, report bool) error {
 		}
 		found, err := web.item(id)
 		if err != nil {
-			return err
+			unanswered[id] = true
+			warn("item %d %q needs standing with a faction of battleground %q and is listed nowhere; Wowhead gave no answer about it (%v): it is not built in this run", id, r["Display_lang"], bg, err)
+			continue
 		}
 		switch {
+		case found.Found && found.Quest != 0 && quests[found.Quest] != nil && (quests[found.Quest].Side != side || quests[found.Quest].BG != bg):
+			// One quest cannot be the quest of this side and of the other: none
+			// of the items Wowhead gives it to can be vouched for.
+			q := quests[found.Quest]
+			skipNames[id] = r["Display_lang"]
+			skip(id, "Wowhead names quest %d for it, which the data has as a quest of %s in battleground %q; the item is of %s in %q",
+				found.Quest, sideName[q.Side], q.BG, sideName[side], bg)
+			for _, other := range wowheadQuests[found.Quest] {
+				skip(other, "Wowhead names quest %d for it and for item %d, which is of %s in %q", found.Quest, id, sideName[side], bg)
+			}
+			if wowheadMade[found.Quest] {
+				delete(quests, found.Quest)
+			}
 		case found.Found && found.Quest != 0:
 			it := newItem(id, r, side, bg)
 			it.Source, it.Quest, it.Quests = "quest", found.Quest, []int{found.Quest}
 			standingOf(it, r, bg)
 			if quests[found.Quest] == nil {
 				quests[found.Quest] = &quest{Name: found.QuestName, Side: side, BG: bg, Faction: it.Faction, Standing: it.Standing}
+				wowheadMade[found.Quest] = true
 			}
+			wowheadQuests[found.Quest] = append(wowheadQuests[found.Quest], id)
 			items[id] = it
 			fromWowheadQuest++
 		case found.Found && found.Vendor != 0:
@@ -1122,7 +1150,6 @@ func run(out string, report bool) error {
 				return err
 			}
 		default:
-			unsourced[id] = true
 			warn("item %d %q needs standing with a faction of battleground %q; no client table and not AllTheThings lists it, and Wowhead names no quest or vendor for it: left out",
 				id, r["Display_lang"], bg)
 		}
@@ -1558,8 +1585,8 @@ func run(out string, report bool) error {
 			like := alike[priceKey(it)]
 			if like == nil || differing[priceKey(it)] {
 				if known {
-					stop("item %d %q (quality %d, item level %d, slot %d) is bought for honor by the client's item table, and AllTheThings records no price for it, nor one price for the items like it",
-						id, it.Name, it.Quality, it.ItemLvl, it.Inv)
+					skip(id, "it is bought for honor by the client's item table, and AllTheThings records no price for it, nor one price for the items of its quality (%d), item level (%d) and slot (%d)",
+						it.Quality, it.ItemLvl, it.Inv)
 				}
 				continue
 			}
@@ -1577,7 +1604,9 @@ func run(out string, report bool) error {
 	// A price that is no row of the client's cost table is not a price of
 	// the game: AllTheThings is wrong, or the price changed.
 	for _, key := range sortedKeys(offRow) {
-		stop("the price %s that AllTheThings records is no row of the client's cost table; %d items have it: %v", key, len(offRow[key]), offRow[key])
+		for _, id := range offRow[key] {
+			skip(id, "the price %s that AllTheThings records is no row of the client's cost table (%d items have it)", key, len(offRow[key]))
+		}
 	}
 
 	// Epic Premier armor: the rare piece of the same set and slot, plus the
@@ -1602,13 +1631,13 @@ func run(out string, report bool) error {
 		it.Source = "upgrade"
 		it.From = rareOf[s.Group+"/"+strconv.Itoa(it.Inv)]
 		if it.From == 0 {
-			stop("epic %d %q has no rare piece in its set", id, it.Name)
+			skip(id, "it is an epic piece with no rare piece in its set")
 		}
 		if seal := seals[it.Inv]; seal != nil {
 			it.Seal, it.Rank = seal.ID, seal.Rank
 			it.Honor, it.Marks, it.Mirrored = 0, nil, false
 		} else {
-			stop("epic %d %q has no seal for its slot", id, it.Name)
+			skip(id, "it is an epic piece, and there is no seal for its slot")
 		}
 	}
 	// AllTheThings' own grouping of the Premier armor, as a check.
@@ -1692,9 +1721,9 @@ func run(out string, report bool) error {
 		}
 		if it.Honor != 0 || len(it.Marks) != 0 {
 			c := &cost{Honor: it.Honor, Marks: it.Marks}
-			it.Checked = clientCosts[c.key()] // a price that is not a row has stopped the run above
+			it.Checked = clientCosts[c.key()] // an item with a price that is not a row is skipped above
 		} else if (it.Source == "honor" || it.Source == "seal") && it.Gold == 0 {
-			stop("item %d %q is sold by an honor vendor and has no price: no honor, no marks, no gold", it.ID, it.Name)
+			skip(it.ID, "it is sold by an honor vendor and has no price: no honor, no marks, no gold")
 		}
 	}
 
@@ -1843,7 +1872,7 @@ func run(out string, report bool) error {
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Source == "rep" && it.Standing != 0 && it.Faction == 0 && (it.Factions["H"] == 0 || it.Factions["A"] == 0) {
-			stop("item %d %q needs standing %d but names no faction, or not one for each side: the window would not ask for the standing", id, it.Name, it.Standing)
+			skip(id, "it needs standing %d but names no faction, or not one for each side: the window would not ask for the standing", it.Standing)
 		}
 		if factions := bgFactions[it.BG]; it.Source == "rep" && it.Standing != 0 && factions != nil {
 			for _, side := range []string{"H", "A"} {
@@ -1854,117 +1883,125 @@ func run(out string, report bool) error {
 					continue
 				}
 				if faction != factions[side] {
-					stop("item %d %q of battleground %q needs standing with faction %d for %s, which is not that side's faction there", id, it.Name, it.BG, faction, sideWord[side])
+					skip(id, "it is of battleground %q and needs standing with faction %d for %s, which is not that side's faction there", it.BG, faction, sideWord[side])
 				}
 			}
 		}
 		for _, npc := range append([]int{it.NPC}, it.NPCs["H"], it.NPCs["A"]) {
 			if npc != 0 && (vendors[npc] == nil || vendors[npc].Name == "") {
-				stop("item %d %q names vendor %d, who has no name in the data", id, it.Name, npc)
+				skip(id, "it names vendor %d, who has no name in the data", npc)
 			}
 		}
 		for _, q := range append([]int{it.Quest}, it.Quests...) {
 			if q != 0 && quests[q] == nil {
-				stop("item %d %q names quest %d, which is not in the data", id, it.Name, q)
+				skip(id, "it names quest %d, which is not in the data", q)
 			}
 		}
 		if it.Source == "upgrade" && (items[it.From] == nil || items[it.Seal] == nil) {
-			stop("epic %d %q names a rare piece (%d) or a seal (%d) that is not in the data", id, it.Name, it.From, it.Seal)
+			skip(id, "it names a rare piece (%d) or a seal (%d) that is not in the data", it.From, it.Seal)
 		}
 	}
 
-	// The file about to be replaced: an item that loses a part of the price
-	// it has there stops the run, which no source should do quietly. Any other
-	// change of a price is reported.
-	allowed := map[int]bool{}
-	for _, word := range strings.Split(allowLost, ",") {
-		if word = strings.TrimSpace(word); word == "" {
-			continue
-		}
-		id, err := strconv.Atoi(word)
-		if err != nil {
-			return fmt.Errorf("-allow-lost %q: %q is not an item id", allowLost, word)
-		}
-		allowed[id] = true
-	}
+	// The file about to be replaced is read to report what changes: an item
+	// that goes, loses a part of the price it has there, or has another price.
 	lost, gone, repriced := 0, 0, 0
 	oldRead, oldPriced, oldUpgrades := 0, 0, 0
+	before := map[int]*oldItem{}
 	old, err := os.ReadFile(out)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		warn("there is no data file at %s to replace, so no price is compared with an old one", out)
 	case err != nil:
-		stop("the data file being replaced cannot be read, so no price can be compared with the old one: %v", err)
+		warn("the data file being replaced cannot be read, so no price is compared with the old one: %v", err)
 	default:
-		before, unread, whole := oldItems(string(old))
+		var unread []string
+		var whole bool
+		before, unread, whole = oldItems(string(old))
 		switch {
 		case !whole:
-			stop("the data file being replaced ends, or starts another table, before its items table is closed, after %d items: it may be cut off, and its prices cannot be compared with the new ones", len(before))
+			warn("the data file being replaced ends, or starts another table, before its items table is closed, after %d items: it may be cut off, and only those items are compared", len(before))
 		case len(unread) > 0:
-			stop("the data file being replaced has %d lines in its items table that this program cannot read, the first being %q: its prices cannot be compared with the new ones", len(unread), unread[0])
+			warn("the data file being replaced has %d lines in its items table that this program cannot read, the first being %q: those are not compared", len(unread), unread[0])
 		case len(before) == 0:
-			stop("the data file being replaced has no items table this program can read: its prices cannot be compared with the new ones")
-		}
-		oldRead = len(before)
-		for _, id := range sortedInts(before) {
-			was := before[id]
-			if !was.cost().empty() || was.Gold != 0 {
-				oldPriced++
-			}
-			if was.Source == "upgrade" {
-				oldUpgrades++
-			}
-			it := items[id]
-			if it == nil && unsourced[id] {
-				stop("item %d %q is in the data file being replaced, and Wowhead does not say where it comes from any more: its feed may have changed", id, was.Name)
-				continue
-			}
-			if it == nil {
-				gone++
-				warn("item %d %q is in the data file being replaced and not in the new one", id, was.Name)
-				continue
-			}
-			now := &oldItem{Source: it.Source, Honor: it.Honor, Marks: it.Marks, Gold: it.Gold, From: it.From, Seal: it.Seal}
-			if was.payment() == now.payment() {
-				continue
-			}
-			parts := was.lostTo(now)
-			if len(parts) == 0 {
-				repriced++
-				warn("item %d %q: its price was %s and is now %s", id, it.Name, was.payment(), now.payment())
-				continue
-			}
-			lost++
-			kind := "asks for less"
-			switch {
-			case now.payment() == "nothing":
-				kind = "has no price left"
-			case was.Source != now.Source:
-				kind = "is got another way"
-			case len(now.lostTo(was)) > 0:
-				kind = "is paid for otherwise"
-			}
-			if allowed[id] {
-				warn("item %d %q %s: it loses %s. It was %s and is now %s; -allow-lost lets it through", id, it.Name, kind, strings.Join(parts, ", "), was.payment(), now.payment())
-			} else {
-				stop("item %d %q %s: it loses %s. It was %s and is now %s. Run with -allow-lost %d when that is right", id, it.Name, kind, strings.Join(parts, ", "), was.payment(), now.payment(), id)
-			}
-		}
-	}
-	for _, id := range sortedInts(allowed) {
-		if items[id] == nil {
-			warn("-allow-lost names item %d, which is not in the data", id)
+			warn("the data file being replaced has no items table this program can read: nothing is compared with it")
 		}
 	}
 
-	text := render(build, items, vendors, quests, usedVendors, usedQuests)
-	if len(problems) == 0 {
-		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return err
+	// The skipped items are left out, and with them an upgrade made from a
+	// piece or a seal that is left out.
+	leftOut := 0
+	settled := map[int]bool{}
+	for more := true; more; {
+		more = false
+		for _, id := range sortedInts(skipped) {
+			if settled[id] {
+				continue
+			}
+			settled[id] = true
+			name := skipNames[id]
+			if it := items[id]; it != nil {
+				name = it.Name
+			}
+			delete(items, id)
+			leftOut++
+			warn("item %d %q is left out: %s", id, name, strings.Join(skipped[id], "; "))
 		}
-		if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
-			return err
+		for _, id := range sortedItems(items) {
+			if it := items[id]; it.Source == "upgrade" && (items[it.From] == nil || items[it.Seal] == nil) {
+				skip(id, "its rare piece (%d) or its seal (%d) is left out", it.From, it.Seal)
+				more = true
+			}
 		}
+	}
+	oldRead = len(before)
+	for _, id := range sortedInts(before) {
+		was := before[id]
+		if !was.cost().empty() || was.Gold != 0 {
+			oldPriced++
+		}
+		if was.Source == "upgrade" {
+			oldUpgrades++
+		}
+		it := items[id]
+		if it == nil {
+			gone++
+			if !settled[id] {
+				warn("item %d %q is in the data file being replaced and not in the new one", id, was.Name)
+			}
+			continue
+		}
+		now := &oldItem{Source: it.Source, Honor: it.Honor, Marks: it.Marks, Gold: it.Gold, From: it.From, Seal: it.Seal}
+		if was.payment() == now.payment() {
+			continue
+		}
+		parts := was.lostTo(now)
+		if len(parts) == 0 {
+			repriced++
+			warn("item %d %q: its price was %s and is now %s", id, it.Name, was.payment(), now.payment())
+			continue
+		}
+		lost++
+		warn("item %d %q loses %s: it was %s and is now %s", id, it.Name, strings.Join(parts, ", "), was.payment(), now.payment())
+	}
+	// Only vendors and quests that the written items point at are written.
+	writeVendors, writeQuests := map[int]bool{}, map[int]bool{}
+	for _, it := range items {
+		writeVendors[it.NPC] = true
+		for _, npc := range it.NPCs {
+			writeVendors[npc] = true
+		}
+		writeQuests[it.Quest] = true
+		for _, q := range it.Quests {
+			writeQuests[q] = true
+		}
+	}
+
+	text := render(build, items, vendors, quests, writeVendors, writeQuests)
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
+		return err
 	}
 
 	if report {
@@ -1976,11 +2013,8 @@ func run(out string, report bool) error {
 				priced[it.Source]++
 			}
 		}
-		if len(problems) == 0 {
-			fmt.Printf("build %s, %d items written to %s\n", build, len(items), out)
-		} else {
-			fmt.Printf("build %s, %d items; NOT written to %s\n", build, len(items), out)
-		}
+		fmt.Printf("build %s, %d items written to %s\n", build, len(items), out)
+		fmt.Printf("%d items are left out: this run could not vouch for them\n", leftOut)
 		for _, source := range sortedKeys(counts) {
 			fmt.Printf("  %-8s %4d items, %4d with a price or source\n", source, counts[source], priced[source])
 		}
@@ -2044,7 +2078,7 @@ func run(out string, report bool) error {
 			}
 		}
 		fmt.Println("checked against AllTheThings:")
-		fmt.Printf("  honor prices: they are AllTheThings' own (%d recorded for the item, %d for the items like it); each is a row of the client's cost table, or the run stops\n", confirmed, unrecorded)
+		fmt.Printf("  honor prices: they are AllTheThings' own (%d recorded for the item, %d for the items like it); each is a row of the client's cost table, or the item is left out\n", confirmed, unrecorded)
 		fmt.Printf("  vendors: %d of %d are the vendor AllTheThings names too; it names none for %d, another for %d\n", vendorSame, vendorSame+vendorUnnamed+vendorOther, vendorUnnamed, vendorOther)
 		fmt.Printf("  standings: %d from the item's own row, %d taken from AllTheThings where the row asks for none\n", standingOwn, standingATT)
 		fmt.Printf("  standings: of the places AllTheThings lists these items, %d write the same standing and faction, %d write none, %d another\n", repSame, repNone, repOther)
@@ -2065,9 +2099,6 @@ func run(out string, report bool) error {
 		for _, w := range warnings {
 			fmt.Println("  " + w)
 		}
-	}
-	if len(problems) > 0 {
-		return fmt.Errorf("%d problems stop the run, and the data file is left as it is:\n  %s", len(problems), strings.Join(problems, "\n  "))
 	}
 	return nil
 }

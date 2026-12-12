@@ -65,8 +65,8 @@ shipped in the zip. Nothing is fetched while you play.
   file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own. When
   the item's own row gives a standing and no faction, the factions are the two of its battleground; the
   builder does not wait for AllTheThings to name one.
-- The client has no row for a vendor creature, so the PvP vendors are AllTheThings': name, side and kind. A
-  run stops when it names no vendor of a kind for a side. The builder checks each vendor's side against the
+- The client has no row for a vendor creature, so the PvP vendors are AllTheThings': name, side and kind. When
+  it names no vendor of a kind for a side, the report says so, and that vendor's items may be missing from the data. The builder checks each vendor's side against the
   reputation its stock needs. Where a vendor stands comes from the client: the vendor tables carry a world position, and
   `UiMapAssignment` turns it into a place on the zone's map. A vendor the tables do not place keeps
   AllTheThings' position.
@@ -88,8 +88,8 @@ shipped in the zip. Nothing is fetched while you play.
 - Wowhead's feed also names where an item comes from, when it is one place: a vendor, an item it is found in,
   a quest. The builder asks it about a worn item that needs standing with a battleground's faction and that
   neither a client table nor AllTheThings lists, which today are the two battle tabards of the Darkspear
-  Islands: a quest makes the item that quest's reward. When Wowhead names no place for an item the old data
-  file has, the run stops. With `-check` the place Wowhead names is compared for every item it is asked about.
+  Islands: a quest makes the item that quest's reward. When Wowhead names no place for such an item, or names one quest for items of both sides, the item is left
+  out. With `-check` the place Wowhead names is compared for every item it is asked about.
 - `tools/builddata/rules.go` holds no prices, vendors or rewards. What is left there says how to read the
   sources: which AllTheThings files to read, the item ids of the marks and the faction ids of the
   battlegrounds, the words that tell a vendor's kind from its title and a seal's slot from its name, which
@@ -98,11 +98,13 @@ shipped in the zip. Nothing is fetched while you play.
 
 What no client table holds is a vendor's stock with its honor and mark prices: the game server sends that
 when the vendor's window opens. The prices are the ones AllTheThings' contributors recorded at the vendors,
-so a game update can outdate them until AllTheThings follows: the vendor is the final word. A run stops when
-a recorded price leaves the client's cost table, and reports a price that differs from the old data file's.
+so a game update can outdate them until AllTheThings follows: the vendor is the final word. An item whose
+recorded price is no row of the client's cost table is left out (see below), and a price that differs from
+the old data file's is written and reported.
 
-A source that cannot be reached stops the run with an error, and the data file stays as it is. The hotfix
-file is the exception, as said above.
+A whole source that cannot be reached (the client tables, AllTheThings) ends the run with an error, and the
+data file stays as it is; the next run tries again. The hotfix file is the exception, as said above, and so
+is Wowhead: an item that needs its answer and gets none is left out.
 
 AllTheThings and Wowhead stay in every run, as the check on what the tables and rules give. A difference is a
 warning: the run goes on, and the report lists it. The report ends with what each of the two confirms:
@@ -117,31 +119,34 @@ warning: the run goes on, and the report lists it. The report ends with what eac
   runs with `-check`, which is about 130 requests more. When Wowhead does not answer for an item, the run goes
   on and the report counts it.
 
-A problem stops the run, and the data file stays as it is until a person has looked, so the weekly workflow
-commits nothing. These are problems:
+No item stops the run. An item the run cannot vouch for is left out of the data file, and the run goes on.
+The report names each one with the reason, and the workflow shows them on the run's page. A later run that
+can vouch for the item writes it again. These items are left out:
 
-- A price AllTheThings records that is no row of the client's cost table.
+- An item whose price in AllTheThings is no row of the client's cost table.
 - An item the client flags as bought for honor for which AllTheThings records no price, nor one price for
-  the items of its quality, item level and slot, such as an item of a new item level.
-- No vendor of a kind (hall, officer accessories, mounts, battleground) for a side in AllTheThings.
-- An item of an honor vendor with no price at all.
-- An item that loses a part of what it is got for in the data file being replaced: its honor, its gold, one
-  kind of mark, or the piece or seal of an upgrade. The message gives the old and the new price whole, and says
-  whether the item is got another way, paid for otherwise, asks for less or has no price left. When that is
-  right, run once with `-allow-lost` and the item's id (several with commas). An amount that changes is a
-  warning with both prices.
-- A data file to replace that is there and cannot be read, or whose items table holds a line this program
-  cannot read whole (an item on several lines, a price that is no number, a field written twice), or that ends
-  before its items table is closed, as a file cut off while it was written would. Blanks may
-  be written in any way. The report says how many items of the old file were read, how many have a price and
-  how many are upgrades. With no file there, the run goes on and says that no price was compared.
-- An epic piece without its rare piece or its seal.
+  the items of its quality, item level and slot, such as an item of a new item level; and an item of an honor
+  vendor with no price at all.
+- An item with no row in the client table that Wowhead gave no answer for, and a battle tabard for which
+  Wowhead names no quest, or the quest it names for an item of the other side.
+- An epic piece without its rare piece or its seal, and an upgrade whose piece or seal is left out.
 - A battleground item that needs a standing and names no faction, or not its battleground's faction for each
   side it is sold to (the window would ask for the wrong standing or none), or an item that names a vendor or
   a quest the data does not hold.
 
+An item that no source lists any more is not in the new file either.
+
+The data file being replaced is read only to report what changes: an item that goes, an item that loses a
+part of what it is got for (its honor, its gold, one kind of mark, or the piece or seal of an upgrade), and
+an item with another price, each as a warning with the old and the new price. Blanks in the old file may be
+written in any way. When it cannot be read, is cut off, or holds lines this program cannot read whole, the
+report says so, and what could not be read is not compared.
+
+The workflow does not commit a file that lost more than a fifth of its entries.
+
 `go test` in `tools/builddata` checks the reader of the hotfix file, the reader of AllTheThings' vendor lines,
-the comparison of the cost rows and the reader of the old data file.
+its reader of a zone's file and of vendor titles, the reader of cost rows, the reader of the old data file
+and the reader of Wowhead's sources.
 
 To regenerate the file (Go 1.22 or later):
 
