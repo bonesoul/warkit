@@ -13,7 +13,6 @@ local PREFIX = "|cff33ff99Warkit|r: "
 local HONOR_CURRENCY_ID = 1792
 local PVP_RANK_CURRENCY_ID = 3473
 local PVP_RANK_FACTION_ID = 2800
-local MAX_PER_SLOT = 6
 
 local function say(text)
   if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
@@ -495,9 +494,9 @@ local function orderOf(entry)
 end
 
 -- One entry per slot of SLOTS:
---   { slot, worst, worn = { {link, ilvl} }, entries = { {id, item, delta, a} }, more, featured }
--- entries are the best MAX_PER_SLOT rewards above the weakest equipped piece;
--- featured is the one to go for first.
+--   { slot, worst, worn = { {link, ilvl} }, entries = { {id, item, delta, a} }, featured }
+-- entries are all the rewards above the weakest equipped piece, the highest
+-- item level first; featured is the one to go for first.
 local function buildSlots(state)
   local data = WarkitData
   if type(data) ~= "table" or type(data.items) ~= "table" then return nil end
@@ -543,7 +542,7 @@ local function buildSlots(state)
     end)
 
     local entries = {}
-    for i = 1, math.min(#ids, MAX_PER_SLOT) do
+    for i = 1, #ids do
       local id = ids[i]
       local item = data.items[id]
       local ok, a = pcall(assess, item, data, state)
@@ -566,8 +565,7 @@ local function buildSlots(state)
     end
 
     out[#out + 1] = {
-      slot = slot, worst = worst, worn = worn, entries = entries,
-      more = math.max(0, #ids - MAX_PER_SLOT), featured = featured,
+      slot = slot, worst = worst, worn = worn, entries = entries, featured = featured,
     }
   end
   return out
@@ -3361,7 +3359,7 @@ do
       if s and #columns == 0 then
         tale = "Nothing from PvP beats what you wear in this slot."
       elseif s then
-        tale = amountOf(#columns + (s.more or 0), "upgrade", "upgrades") .. " from PvP."
+        tale = amountOf(#columns, "upgrade", "upgrades") .. " from PvP."
         local text = first and statusOf(first) or nil
         if text == "Ready" then
           tale = tale .. " Ready to buy: " .. nameOf(first.item) .. "|cffa89c88.|r"
@@ -3380,7 +3378,7 @@ do
         itemLink = worn and worn.link or nil,
       }, interestedFirst(columns),
         s and "Nothing from PvP beats what you wear in this slot." or "Reward data is missing (Data.lua did not load).",
-        s and s.more and s.more > 0 and ("... and " .. s.more .. (s.more == 1 and " smaller upgrade is" or " smaller upgrades are") .. " left out.") or nil, tale)
+        nil, tale)
     end
 
     -- The column of a piece of gear in the tree of a rank or a battleground.
