@@ -30,7 +30,7 @@ reward costs and still needs.
 
 ![The All Gear tab](assets/screenshots/all-gear.jpg)
 
-**Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks.
+**Honor & Rank**: your rank and Rank Points, the rewards of the next rank, the ladder of all 14 ranks, and the pieces each rank unlocks for you.
 
 ![The Honor & Rank tab](assets/screenshots/honor-rank.jpg)
 

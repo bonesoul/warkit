@@ -8,11 +8,18 @@ WarkitChangelog = {
     version = "Unreleased",
     groups = {
       {
+        title = "New",
+        items = {
+          "The window can be resized: drag the grip in its bottom right corner to make it larger or smaller. The size is remembered; a right-click on the grip brings back the usual size.",
+        },
+      },
+      {
         title = "Changed",
         items = {
           "Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.",
           "The honor and Marks of Honor tiles, the bottom line of the window and the Reputation tab show the same icons next to their numbers.",
           "The rank ladder shows each rank's badge next to its name.",
+          "Click a rank in the ladder to list its rewards under it: the actual pieces you can use, each with its slot and how close you are to buying it. A click on a piece that is an upgrade opens it on the All Gear tab.",
           "Every reward row has a progress bar under its text, as wide as the share of the price you hold: red, then orange, then yellow as you get closer, green when it is ready to buy and blue for a quest reward.",
         },
       },

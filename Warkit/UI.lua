@@ -1725,6 +1725,41 @@ local function gearByRank(state)
   return counts
 end
 
+-- The slot a piece of gear goes in, by its inventory type: place in SLOTS and label.
+local SLOT_BY_INV = {}
+for index, slot in ipairs(SLOTS) do
+  for _, inv in ipairs(slot.inv) do SLOT_BY_INV[inv] = { index = index, label = slot.label } end
+end
+
+-- The gear this character can use that needs exactly this rank, in the order of
+-- the slots: a list of { id, item, a, slot, worn }.
+local function gearOfRank(rank, state)
+  local list = {}
+  local data = WarkitData
+  if type(data) ~= "table" or type(data.items) ~= "table" then return list end
+  local worn = {}
+  for _, piece in pairs(state.equipped) do
+    if piece.id then worn[piece.id] = true end
+  end
+  for id, item in pairs(data.items) do
+    if type(item) == "table" and item.src ~= "seal" and item.inv and item.ilvl and tonumber(item.rank) == rank then
+      local ok, show = pcall(usable, item, id, state)
+      if ok and show then
+        local assessed, a = pcall(assess, item, data, state)
+        if not assessed or type(a) ~= "table" then a = { cost = "?", unknown = false, ready = false, progress = 0 } end
+        list[#list + 1] = { id = id, item = item, a = a, slot = SLOT_BY_INV[item.inv], worn = worn[id] == true }
+      end
+    end
+  end
+  table.sort(list, function(x, y)
+    local first, second = x.slot and x.slot.index or 99, y.slot and y.slot.index or 99
+    if first ~= second then return first < second end
+    if x.item.ilvl ~= y.item.ilvl then return x.item.ilvl > y.item.ilvl end
+    return x.id < y.id
+  end)
+  return list
+end
+
 local BADGE = "UI-Character-Info-Honor-Icon-"
 local REWARD_ROWS = 3
 local REWARD_HEIGHT = 30
@@ -1788,10 +1823,28 @@ local function buildRankPage(page)
   y = 0
   _, y = headerAt(right, y, "Ranks & Rewards", "your gear" .. DOT .. "points")
   out.ladder = {}
+  local chosenRank          -- the rank clicked in the ladder; nil follows the next rank with gear
   local badges = hasAtlas(BADGE .. 1)
   for rank = 0, MAX_RANK do
     local row = listRow(right, PANE_WIDTH, rank + 1)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - rank * ROW_HEIGHT)
+    -- The mark of the rank whose rewards are listed under the ladder.
+    row.chosen = row:CreateTexture(nil, "BORDER")
+    row.chosen:SetAllPoints(row)
+    fill(row.chosen, 1, 1, 1, 0.07)
+    row.chosen:Hide()
+    row.chosenEdge = row:CreateTexture(nil, "ARTWORK")
+    row.chosenEdge:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.chosenEdge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.chosenEdge:SetWidth(2)
+    fill(row.chosenEdge, 1, 0.82, 0, 0.9)
+    row.chosenEdge:Hide()
+    if rank > 0 then
+      row:SetScript("OnClick", function()
+        chosenRank = rank
+        pcall(refresh)
+      end)
+    end
     -- The rank's badge between its number and its name, when the client has
     -- the badges.
     row.icon:ClearAllPoints()
@@ -1820,12 +1873,101 @@ local function buildRankPage(page)
     oneLine(row.reward)
     out.ladder[rank] = row
   end
-  out.ladderNote = label(right, "small",
-    "A rank unlocks its rewards at the honor vendor. Epic Premier pieces need a rank, the rare piece and an Emboldened Seal.")
-  out.ladderNote:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - (MAX_RANK + 1) * ROW_HEIGHT - 10)
+
+  -- The rewards of the rank clicked in the ladder: what the game gives for the
+  -- rank, then the gear that needs it. The list scrolls.
+  y = y + (MAX_RANK + 1) * ROW_HEIGHT + 6
+  out.itemsBar, y = headerAt(right, y, "Rank Rewards", "click a rank above")
+  local itemScroll = scrollPane(right, "WarkitRankScroll")
+  itemScroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y)
+  itemScroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 0)
+  local itemContent = CreateFrame("Frame", nil, itemScroll)
+  itemContent:SetSize(PANE_WIDTH, 1)
+  itemScroll:SetScrollChild(itemContent)
+  local itemRows = {}
+  local function itemRow(index)
+    local row = itemRows[index]
+    if row then return row end
+    row = listRow(itemContent, PANE_WIDTH, index)
+    row:SetPoint("TOPLEFT", itemContent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+    row.value:SetWidth(64)
+    row.slot = label(row, "dim")
+    row.slot:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
+    row.slot:SetJustifyH("RIGHT")
+    row.label:ClearAllPoints()
+    row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+    row.label:SetPoint("RIGHT", row.slot, "LEFT", -6, 0)
+    -- A click on a piece that is an upgrade opens it on the All Gear tab.
+    row:SetScript("OnClick", function(self)
+      if self.itemID and findEntry(self.itemID) then
+        selectedID = self.itemID
+        selectTab("all")
+      end
+    end)
+    itemRows[index] = row
+    return row
+  end
+  out.ladderNote = label(itemContent, "small")
   out.ladderNote:SetWidth(PANE_WIDTH - 16)
   out.ladderNote:SetJustifyH("LEFT")
   tint(out.ladderNote, DIM)
+  local shownRank
+
+  -- Fills the list with the rewards of one rank.
+  local function showRankItems(state, rank)
+    local gear = gearOfRank(rank, state)
+    local listed = {}
+    for _, entry in ipairs(gear) do listed[entry.id] = true end
+    local used = 0
+    -- What the game names for the rank: an item of its own always, a plain
+    -- line ("Elite Wrist Upgrade") only when no gear stands for it.
+    for _, reward in ipairs(rankRewards(rank)) do
+      if (reward.itemID and not listed[reward.itemID]) or (not reward.itemID and #gear == 0) then
+        used = used + 1
+        local row = itemRow(used)
+        row.itemID = reward.itemID
+        row.icon:SetTexture(reward.icon or (reward.itemID and itemIcon(reward.itemID)) or QUESTION_ICON)
+        row.label:SetText("|cfff2ede6" .. reward.text .. "|r")
+        row.slot:SetText("")
+        row.value:SetText("")
+        setBar(row.bar, nil)
+        row:Show()
+      end
+    end
+    for _, entry in ipairs(gear) do
+      used = used + 1
+      local row = itemRow(used)
+      row.itemID = entry.id
+      row.icon:SetTexture(itemIcon(entry.id))
+      row.label:SetText(nameOf(entry.item))
+      row.slot:SetText(entry.slot and entry.slot.label or "")
+      if entry.worn then
+        row.value:SetText("|cff808080Worn|r")
+        setBar(row.bar, nil)
+      elseif owned(entry.id) then
+        row.value:SetText("|cff40ff40Owned|r")
+        setBar(row.bar, nil)
+      else
+        row.value:SetText(statusText(entry))
+        showBar(row.bar, entry)
+      end
+      row:Show()
+    end
+    for index = used + 1, #itemRows do itemRows[index]:Hide() end
+
+    local note = "A rank unlocks its rewards at the honor vendor. Epic Premier pieces need a rank, the rare piece and an Emboldened Seal."
+    if used == 0 then note = "Nothing is listed for this rank.\n" .. note end
+    out.ladderNote:ClearAllPoints()
+    out.ladderNote:SetPoint("TOPLEFT", itemContent, "TOPLEFT", 8, -used * ROW_HEIGHT - 8)
+    out.ladderNote:SetText(note)
+    itemContent:SetHeight(used * ROW_HEIGHT + 52)
+    if shownRank ~= rank then
+      shownRank = rank
+      pcall(itemScroll.SetVerticalScroll, itemScroll, 0)
+    end
+    out.itemsBar.text:SetText("Rewards of Rank " .. rank)
+    out.itemsBar.note:SetText(#gear > 0 and (#gear .. (#gear == 1 and " item for you" or " items for you")) or "click a rank above")
+  end
 
   out.refresh = function(state, _, _, summary)
     local look = lookOf(state)
@@ -1910,6 +2052,30 @@ local function buildRankPage(page)
       row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " item" or " items")) or "")
       row.value:SetText(step > 0 and RANK_TOTALS[step] and number(RANK_TOTALS[step]) or "")
     end
+
+    -- The rank whose rewards are listed: the one clicked, else the next rank
+    -- with gear for this character, else the next one that gives anything.
+    local chosen = chosenRank
+    if not chosen then
+      for step = rank + 1, MAX_RANK do
+        if counts[step] then
+          chosen = step
+          break
+        end
+      end
+      chosen = chosen or nextRank or math.max(1, math.min(rank, MAX_RANK))
+    end
+    for step = 0, MAX_RANK do
+      local row = out.ladder[step]
+      if step == chosen then
+        row.chosen:Show()
+        row.chosenEdge:Show()
+      else
+        row.chosen:Hide()
+        row.chosenEdge:Hide()
+      end
+    end
+    pcall(showRankItems, state, chosen)
     -- The name column is as wide as this side's longest rank name; the reward
     -- names get the rest.
     local widest = 0
@@ -2064,7 +2230,7 @@ local function buildGuidePage(page)
   for index, spec in ipairs({
     { "Gear", "every slot with its best PvP reward" },
     { "All Gear", "every reward that beats what you wear" },
-    { "Honor & Rank", "your rank, its rewards and the ladder" },
+    { "Honor & Rank", "your rank, the ladder and each rank's rewards" },
     { "Reputation", "the four battleground factions" },
     { "Changelog", "what changed in each version" },
     { "Settings", "the minimap button and saving your data" },
@@ -2504,6 +2670,121 @@ local function setLayer()
   if want ~= layerNow and pcall(window.SetFrameStrata, window, want) then layerNow = want end
 end
 
+-- Resizing: the window keeps its layout and is scaled as a whole. A grip in
+-- its bottom right corner is dragged; the top left corner stays where it is.
+-- The size is kept in the settings. Its functions are
+-- kept in one table: a file can only have 200 local names of its own.
+local sizing = {}
+do
+  local MIN_SCALE, MAX_SCALE = 0.6, 1.6
+  local GRIP_ART = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-"
+
+  -- A number a frame reports about itself (GetLeft, GetEffectiveScale ...), or nil.
+  local function measure(frame, method)
+    local getter = frame and frame[method]
+    if type(getter) ~= "function" then return nil end
+    local ok, value = pcall(getter, frame)
+    return ok and tonumber(value) or nil
+  end
+
+  -- The largest scale at which the window fits the screen, and the scale it has
+  -- without a saved size: full size, or smaller on a screen it would not fit.
+  local function roomScale()
+    local roomWide, roomHigh = measure(UIParent, "GetWidth"), measure(UIParent, "GetHeight")
+    if not roomWide or not roomHigh or roomWide <= 0 or roomHigh <= 0 then return nil end
+    return math.min(roomWide / WIDTH, roomHigh / HEIGHT), math.min((roomWide - 120) / WIDTH, (roomHigh - 40) / HEIGHT)
+  end
+
+  local function usualScale()
+    local _, fit = roomScale()
+    return fit and math.max(0.5, math.min(1, fit)) or 1
+  end
+
+  local function boundScale(scale)
+    local room = roomScale()
+    local most = room and math.max(MIN_SCALE, math.min(MAX_SCALE, room)) or MAX_SCALE
+    return math.max(MIN_SCALE, math.min(most, scale))
+  end
+
+  -- Gives the window a scale and keeps its top left corner at a place on the
+  -- screen, given in screen pixels.
+  local function placeScaled(scale, left, top, parentScale)
+    if not pcall(window.SetScale, window, scale) then return end
+    local unit = scale * parentScale
+    pcall(function()
+      window:ClearAllPoints()
+      window:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left / unit, top / unit)
+    end)
+  end
+
+  -- Where the window is now: its scale, the screen's scale, and its corners in
+  -- screen pixels. nil when the client does not say.
+  local function windowPlace()
+    local effective, parentScale = measure(window, "GetEffectiveScale"), measure(UIParent, "GetEffectiveScale")
+    local left, top = measure(window, "GetLeft"), measure(window, "GetTop")
+    local right, bottom = measure(window, "GetRight"), measure(window, "GetBottom")
+    if not (effective and parentScale and left and top and right and bottom) then return nil end
+    if effective <= 0 or parentScale <= 0 then return nil end
+    return {
+      scale = effective / parentScale, parentScale = parentScale,
+      left = left * effective, top = top * effective, right = right * effective, bottom = bottom * effective,
+    }
+  end
+
+  local function buildGrip(parent, level)
+    local grip = CreateFrame("Button", nil, parent)
+    grip:SetSize(16, 16)
+    grip:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -5, 5)
+    grip:SetFrameLevel(level)
+    pcall(grip.SetNormalTexture, grip, GRIP_ART .. "Up")
+    pcall(grip.SetHighlightTexture, grip, GRIP_ART .. "Highlight")
+    pcall(grip.SetPushedTexture, grip, GRIP_ART .. "Down")
+    grip.tip = "Resize"
+    grip.tipMore = "Drag to make the window larger or smaller. Right-click for the usual size."
+    grip:SetScript("OnEnter", showTip)
+    grip:SetScript("OnLeave", hideTip)
+
+    local drag
+    grip:SetScript("OnMouseDown", function(_, button)
+      if button == "RightButton" then
+        -- Back to the usual size.
+        local place = windowPlace()
+        settings().scale = nil
+        if place then placeScaled(usualScale(), place.left, place.top, place.parentScale) end
+        return
+      end
+      local place = windowPlace()
+      local cursorX, cursorY = api(nil, "GetCursorPosition")
+      cursorX, cursorY = tonumber(cursorX), tonumber(cursorY)
+      if not place or not cursorX or not cursorY then return end
+      -- Where the cursor holds the corner, so the corner does not jump to it.
+      place.grabX, place.grabY = cursorX - place.right, cursorY - place.bottom
+      drag = place
+    end)
+    local function stop()
+      if not drag then return end
+      settings().scale = drag.scale
+      drag = nil
+    end
+    grip:SetScript("OnMouseUp", stop)
+    grip:SetScript("OnHide", stop)
+    grip:SetScript("OnUpdate", function()
+      if not drag then return end
+      local cursorX, cursorY = api(nil, "GetCursorPosition")
+      cursorX, cursorY = tonumber(cursorX), tonumber(cursorY)
+      if not cursorX or not cursorY then return end
+      local wide = (cursorX - drag.grabX - drag.left) / WIDTH
+      local high = (drag.top - (cursorY - drag.grabY)) / HEIGHT
+      local scale = boundScale(math.max(wide, high) / drag.parentScale)
+      if math.abs(scale - drag.scale) < 0.002 then return end
+      drag.scale = scale
+      placeScaled(scale, drag.left, drag.top, drag.parentScale)
+    end)
+    return grip
+  end
+  sizing.bound, sizing.usual, sizing.grip = boundScale, usualScale, buildGrip
+end
+
 local function build()
   window = CreateFrame("Frame", "WarkitWindow", UIParent)
   window:SetSize(WIDTH, HEIGHT)
@@ -2511,14 +2792,11 @@ local function build()
   window:SetFrameStrata(LOW_LAYER)
   layerNow = LOW_LAYER
   setLayer()
-  -- Smaller on a screen it would not fit.
-  local wideOK, roomWide = pcall(UIParent.GetWidth, UIParent)
-  local highOK, roomHigh = pcall(UIParent.GetHeight, UIParent)
-  roomWide, roomHigh = wideOK and tonumber(roomWide) or nil, highOK and tonumber(roomHigh) or nil
-  if roomWide and roomHigh and roomWide > 0 and roomHigh > 0 then
-    local scale = math.min(1, (roomWide - 120) / WIDTH, (roomHigh - 40) / HEIGHT)
-    if scale < 1 then pcall(window.SetScale, window, math.max(0.5, scale)) end
-  end
+  -- The size it was dragged to; else full size, or smaller on a screen it
+  -- would not fit.
+  local saved = tonumber(settings().scale)
+  local scale = saved and sizing.bound(saved) or sizing.usual()
+  if scale ~= 1 then pcall(window.SetScale, window, scale) end
   makeMovable(window)
 
   -- Dark wood inside the frame.
@@ -2560,6 +2838,7 @@ local function build()
   end
   close:SetFrameLevel(511)
   close:SetScript("OnClick", function() window:Hide() end)
+  sizing.grip(top, 512)
 
   -- Top bar: who this is, and the two things to press.
   ui.sideIcon = window:CreateTexture(nil, "ARTWORK")
@@ -2594,7 +2873,7 @@ local function build()
   local data = WarkitData
   local version = api("C_AddOns", "GetAddOnMetadata", "Warkit", "Version") or api(nil, "GetAddOnMetadata", "Warkit", "Version")
   local credit = label(window, "small")
-  credit:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -16, 10)
+  credit:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -26, 10)
   tint(credit, DIM)
   credit:SetText((version and ("Warkit " .. tostring(version) .. DOT) or "")
     .. "game build " .. (type(data) == "table" and data.build and tostring(data.build) or "?"))
