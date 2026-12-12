@@ -144,3 +144,22 @@ func clientRanks(build string) (*rankTable, []string, error) {
 	sort.Ints(ranks.Tabards)
 	return ranks, unknown, nil
 }
+
+// clientFactionSides reads the Faction table: the side of each reputation
+// faction, from the parent faction it belongs to.
+func clientFactionSides(build string) (map[int]string, error) {
+	rows, err := table(build, "Faction")
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]string{}
+	for _, r := range rows {
+		if side := sideFactions[r.num("ParentFactionID")]; side != "" {
+			out[r.num("ID")] = side
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("Faction: no faction under Alliance Forces or Horde Forces; the table layout may have changed")
+	}
+	return out, nil
+}

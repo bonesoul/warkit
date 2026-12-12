@@ -3,20 +3,24 @@
 //
 // Sources, read on every run (no game client is downloaded):
 //   - AllTheThings (MIT), .contrib/.db/forever: which items the honor and
-//     battleground vendors sell, for which side and class, the honor and mark
-//     costs it has recorded, and the battleground quests with their rewards.
+//     battleground vendors sell, for which class, the honor and mark costs it
+//     has recorded, and the battleground quests with their rewards. Also the
+//     side and the vendor of an item where the client tables say nothing.
 //   - wago.tools, product wowf, newest build: the client tables as CSV.
 //     ItemSparse, Item and ItemExtendedCost for item facts, gold prices,
 //     required standings and to check each cost against the client's own cost
 //     rows; ItemSet to complete the Premier sets; the vendor tables of the
 //     appearance collection (client.go) to check what each vendor sells.
-//     RenownRewards for the PvP rank each kind of reward needs.
+//     RenownRewards for the PvP rank each kind of reward needs. Faction and
+//     the same vendor tables for which vendor sells an item, and to which
+//     side (derive.go); AllTheThings is compared and each difference reported.
 //   - Wowhead's WoW Forever item feed (wowhead.go): the facts of items the
 //     client table has no row for. With -check, also the PvP rank in each
 //     tooltip, to compare with the client's.
 //   - rules.go: the few hand-kept facts no source has in a form that can be
-//     read (rewards of the Gurubashi Arena, the tabard quests), and which
-//     items each rank reward of the client's table stands for.
+//     read (who the PvP vendors are, rewards of the Gurubashi Arena, the
+//     tabard quests), and which items each rank reward of the client's table
+//     stands for.
 //
 // Usage: go run . [-out path] [-cache dir] [-report] [-check]
 package main
@@ -494,6 +498,11 @@ type item struct {
 	Slot     int   // seal: inventory type it upgrades
 	Mirrored bool
 	Checked  bool // the honor and mark cost matches a row of the client's cost table
+
+	// Facts the side and vendor rules read; not written to the data file.
+	NeedFaction int // the faction the item itself needs standing with
+	Races       int // the races it allows, as the client's mask; 0 when not known
+	Buy         int // its gold price at a vendor
 }
 
 func main() {
@@ -604,7 +613,8 @@ func run(out string, report bool) error {
 	newItem := func(id int, facts row, side, bg string) *item {
 		it := &item{ID: id, Name: facts["Display_lang"], Quality: facts.num("OverallQualityID"),
 			ItemLvl: facts.num("ItemLevel"), ReqLvl: facts.num("RequiredLevel"), Inv: facts.num("InventoryType"),
-			Side: side, BG: bg}
+			Side: side, BG: bg, NeedFaction: facts.num("MinFactionID"), Races: facts.num("AllowableRace_0"),
+			Buy: facts.num("BuyPrice")}
 		if it.Inv == 20 {
 			it.Inv = 5 // robes are chest pieces
 		}
@@ -763,6 +773,87 @@ func run(out string, report bool) error {
 	for id, it := range items {
 		if it.Source == "quest" && it.Inv == 0 {
 			delete(items, id)
+		}
+	}
+
+	// Which vendor sells an item, and to which side: the client tables are
+	// asked first. AllTheThings' word stands where they say nothing, and is
+	// compared where they do: each difference is reported.
+	stock, err := clientStock(build)
+	if err != nil {
+		return err
+	}
+	factionSide, err := clientFactionSides(build)
+	if err != nil {
+		return err
+	}
+	listed := map[int]int{} // vendor -> index in pvpVendors
+	for i, v := range pvpVendors {
+		listed[v.ID] = i
+	}
+	where := tableSides(items, factionSide, stock, sets)
+	sideWord := map[string]string{"H": "the Horde", "A": "the Alliance", "": "both sides"}
+	sideBy := map[string]int{}
+	sideFromATT := map[string]int{}
+	vendorFromTables, vendorFromATT := 0, 0
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if it.Source != "honor" && it.Source != "rep" {
+			continue
+		}
+		if side, ok := where.Side[id]; ok {
+			sideBy[where.How[id]]++
+			if side != it.Side {
+				warn("item %d %q: the client tables say it is sold to %s (by its %s), AllTheThings says %s; the client tables are used",
+					id, it.Name, sideWord[side], where.How[id], sideWord[it.Side])
+				it.Side = side
+			}
+		} else if s := groupOf[id]; s != nil && s.Grade == "epic" {
+			sideFromATT["epic set pieces"]++
+		} else if it.Source == "rep" {
+			sideFromATT["battleground vendor items"]++
+		} else {
+			sideFromATT["honor vendor items"]++
+		}
+		found := where.Vendors[id]
+		switch {
+		case len(found) == 0:
+			if it.NPC != 0 {
+				vendorFromATT++
+			}
+			continue
+		case slices.Contains(found, it.NPC):
+			// Sold to both sides, an item has a vendor on each: AllTheThings'
+			// choice among them is kept, the data file has room for one.
+		case it.NPC == 0:
+			warn("item %d %q: the client tables say %s sells it, AllTheThings names no vendor; the client tables are used",
+				id, it.Name, pvpVendors[listed[found[0]]].Name)
+			it.NPC = found[0]
+			if it.Honor == 0 && len(it.Marks) == 0 {
+				it.Gold = it.Buy
+			}
+		default:
+			warn("item %d %q: the client tables say %s sells it, AllTheThings says vendor %d; the client tables are used",
+				id, it.Name, pvpVendors[listed[found[0]]].Name, it.NPC)
+			it.NPC = found[0]
+		}
+		vendorFromTables++
+		if bg := pvpVendors[listed[it.NPC]].BG; bg != it.BG && it.Source == "rep" {
+			warn("item %d %q: its vendor is of battleground %q, AllTheThings lists it under %q; the vendor's is used", id, it.Name, bg, it.BG)
+			it.BG = bg
+		}
+	}
+	// The vendor list of rules.go against the reputation its stock needs.
+	for _, v := range pvpVendors {
+		for _, id := range sortedInts(stock[v.ID]) {
+			it := items[id]
+			if it == nil || v.Side == "" {
+				continue
+			}
+			if side := factionSide[it.NeedFaction]; side != "" && side != v.Side {
+				warn("vendor %d %q is listed for %s in rules.go but sells item %d, which needs standing with a faction of %s",
+					v.ID, v.Name, sideWord[v.Side], id, sideWord[side])
+			}
 		}
 	}
 
@@ -963,16 +1054,30 @@ func run(out string, report bool) error {
 		}
 	}
 
+	// Who the vendors are: rules.go says it, since the client has no row for
+	// them. AllTheThings gives where they stand, and is compared for the rest.
+	for _, v := range pvpVendors {
+		known := vendors[v.ID]
+		if known == nil {
+			known = &vendor{}
+			vendors[v.ID] = known
+		} else if usedVendors[v.ID] {
+			if known.Name != v.Name {
+				warn("vendor %d is %q in rules.go and %q in AllTheThings; rules.go is used", v.ID, v.Name, known.Name)
+			}
+			if known.Side != "" && known.Side != v.Side {
+				warn("vendor %d %q is listed for %s in rules.go, AllTheThings says %s; rules.go is used", v.ID, v.Name, sideWord[v.Side], sideWord[known.Side])
+			}
+		}
+		known.Name, known.Side, known.BG = v.Name, v.Side, v.BG
+	}
+
 	// The client's own vendor lists: everything it says a PvP vendor sells
 	// must be in the data. The lists hold only items with an appearance, so
 	// they cannot show that an item is not sold.
-	stock, err := clientStock(build)
-	if err != nil {
-		return err
-	}
 	checkVendors := map[int]bool{}
-	for _, npc := range honorVendors {
-		checkVendors[npc] = true
+	for _, v := range pvpVendors {
+		checkVendors[v.ID] = true
 	}
 	for npc := range usedVendors {
 		if npc != 0 {
@@ -1017,6 +1122,21 @@ func run(out string, report bool) error {
 		fmt.Printf("%d Premier set pieces were added from the client's ItemSet table\n", completed)
 		fmt.Printf("%d items are confirmed at their vendor by the client's vendor tables\n", len(confirmed))
 		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table; %d compared with Wowhead\n", ranked, compared)
+		total := 0
+		var rules []string
+		for _, how := range sortedKeys(sideBy) {
+			total += sideBy[how]
+			rules = append(rules, fmt.Sprintf("%d by %s", sideBy[how], how))
+		}
+		alone := 0
+		var kinds []string
+		for _, kind := range sortedKeys(sideFromATT) {
+			alone += sideFromATT[kind]
+			kinds = append(kinds, fmt.Sprintf("%d %s", sideFromATT[kind], kind))
+		}
+		fmt.Printf("%d vendor items have their side from the client tables (%s)\n", total, strings.Join(rules, ", "))
+		fmt.Printf("%d vendor items have their side from AllTheThings alone (%s)\n", alone, strings.Join(kinds, ", "))
+		fmt.Printf("%d items have their vendor from the client tables; %d from AllTheThings alone\n", vendorFromTables, vendorFromATT)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)
@@ -1029,11 +1149,13 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	usedVendors, usedQuests map[int]bool) string {
 	var b strings.Builder
 	b.WriteString("-- GENERATED by tools/builddata. Do not edit by hand: run the generator instead.\n")
-	b.WriteString("-- Item lists, sides, classes, honor and mark costs and battleground quests:\n")
+	b.WriteString("-- Item lists, classes, honor and mark costs and battleground quests:\n")
 	b.WriteString("--   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,\n")
 	b.WriteString("--   Copyright (c) AllTheThings WoW Addon.\n")
 	b.WriteString("-- Item facts, gold prices, required standings, PvP ranks and the members of each set:\n")
 	b.WriteString("--   the WoW Forever client tables, build " + build + ", read through wago.tools.\n")
+	b.WriteString("-- Which vendor sells an item, and to which side: the client tables where they say it,\n")
+	b.WriteString("--   AllTheThings where they do not.\n")
 	b.WriteString("-- The facts of items the client's item table has no row for:\n")
 	b.WriteString("--   Wowhead's WoW Forever database (https://www.wowhead.com/forever).\n")
 	b.WriteString("-- Rewards no source lists in a readable place: tools/builddata/rules.go.\n")

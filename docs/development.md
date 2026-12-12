@@ -12,15 +12,24 @@ shipped in the zip. Nothing is fetched while you play.
   [wago.tools](https://wago.tools) as CSV exports. The game client is never downloaded.
 - PvP ranks come from the client's `RenownRewards` table, which lists what each of the 14 ranks unlocks
   ("Rank 8 Rewards": "Elite Wrist Upgrade"). `rules.go` says which items each of those lines stands for.
+- Which vendor sells an item, and to which side, is asked of the client tables first (`derive.go`). An item's
+  side comes from the faction it needs standing with (the `Faction` table puts each battleground faction under
+  Alliance Forces or Horde Forces), from the races it allows, or from the vendors that sell it: the vendor
+  tables of the appearance collection name every vendor of an item that has an appearance. Where the tables
+  say nothing, AllTheThings' word stands: items without an appearance and without a faction, such as
+  consumables, trinkets, mounts and battle standards, and about half of the epic set pieces. Where both speak,
+  the builder reports each difference and uses the tables.
+- The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
+  battleground. The builder checks the list against the reputation each vendor's stock needs and against
+  AllTheThings, which also gives where each vendor stands.
 - Two more client tables are a check on the item lists: `ItemSet` completes a Premier set when a piece of it
-  is not listed, and the vendor tables of the appearance collection must not name an item at a PvP vendor
-  that the data file lacks.
+  is not listed, and the vendor tables must not name an item at a PvP vendor that the data file lacks.
 - Items that exist only as a server hotfix have no row in the client's item table. Their facts are read from
   the item feed of [Wowhead's WoW Forever database](https://www.wowhead.com/forever), one request per item.
   With `-check` the builder also reads the rank in each Wowhead tooltip and reports where it differs from the
   client's table.
-- `tools/builddata/rules.go` holds the few facts no source has in a readable place: the rewards of the
-  Gurubashi Arena, the two battle tabard quests and the consumables that are left out.
+- `tools/builddata/rules.go` holds the few facts no source has in a readable place: the PvP vendors, the
+  rewards of the Gurubashi Arena, the two battle tabard quests and the consumables that are left out.
 
 What no client table holds is a vendor's stock with its honor and mark prices: the game server sends that
 when the vendor's window opens. The client's cost table has the price rows, but nothing in the client says
