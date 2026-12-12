@@ -74,6 +74,9 @@ jobs:
           (cd tools/buildchangelog && go run .)
           mkdir -p "dist/$ADDON"
           cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" "$ADDON/Data.lua" "$ADDON/Changelog.lua" "$ADDON/UI.lua" "$ADDON/icon.tga" "$ADDON/wood.tga" README.md CHANGELOG.md "dist/$ADDON/"
+          # The small pictures the window shows in its text.
+          mkdir -p "dist/$ADDON/art"
+          cp "$ADDON"/art/*.tga "dist/$ADDON/art/"
           if [ -f LICENSE ]; then cp LICENSE "dist/$ADDON/"; fi
           (cd dist && zip -r "$ADDON-${{ steps.meta.outputs.version }}.zip" "$ADDON")
           unzip -l "${{ steps.meta.outputs.zip }}"

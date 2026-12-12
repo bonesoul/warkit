@@ -9,7 +9,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 - Paths tab: pick a gear slot on the left and see its upgrades as a tree on the right. What you wear is on top,
   each reward hangs under it, and under each reward are the steps to it in order: the rank or standing it needs,
-  the pieces to hold, the honor, marks and gold to save, and where to buy it or which quest gives it. A step is
+  the pieces to hold, the honor and marks to save, and where to buy it or which quest gives it. The step that
+  buys the reward shows its gold price. A step is
   green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the
   details. The list also has the 14 ranks, each with its badge: pick one to see the rewards it unlocks for you,
   each with its steps. A click on a rank step opens that rank.
@@ -24,18 +25,21 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   you are Exalted with get a tick.
 - Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and
   which one is closest, and a zoom slider that shrinks the tree down to half its size so more of it fits.
+  The mouse wheel over the tree zooms too; hold Shift to scroll with it.
+- A reward's item level on the Paths tab has a small shield icon before it, and in green how far it is above
+  what you wear.
 - Honor and marks on the Paths cards read as "5,206 / 11,650 Honor" with what is still to go under it.
 - The rewards on the Paths tab can be shown as a list instead of a tree (the two small buttons under the
   title): one row per reward with its item level or slot, its status, a progress bar and the step to take next.
 - The Paths list has the four battlegrounds too: pick one to see the gear its vendor sells and its quests give
   that your character can use, each with its steps. On top is your standing with the battleground's faction.
   A vendor sells the same piece for several level ranges; only the best one you can use is shown.
-- Every card of the Paths tab has a thin progress bar under its text: how much of the honor, marks or gold you
+- Every card of the Paths tab has a thin progress bar under its text: how much of the honor or marks you
   hold, how far you are to the rank or the standing, and for a reward the share of its whole price. The bar is
   red, then orange, then yellow as it fills, and green when that step is done.
 - The window can be resized: drag the grip in its bottom right corner to any width and height. A larger window
   shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on
-  the grip brings back the usual size.
+  the grip brings back the usual size. The usual size is larger than the window used to be.
 
 - Quest rewards know whether you already did the quest, as the game itself tells it. On the Paths tab a quest
   card says "Completed" in green, "In your quest log" in orange, or stays blue when you have not started it.
@@ -44,26 +48,29 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 ### Changed
 
-- The window has six tabs: Overview, Paths, Reputation, Changelog, Settings and About. The Gear, All Gear and
-  Honor & Rank tabs are gone: Overview and Paths do their job.
+- The window has five tabs: Overview, Paths, Changelog, About and Settings. The Gear, All Gear, Honor & Rank
+  and Reputation tabs are gone: Overview and Paths do their job.
 - The window opens on the new Overview tab. It has what was on the left of Honor & Rank (your rank and Rank
-  Points, the next rank's rewards, your progress and Marks of Honor), and beside it the upgrades to go for next,
-  your standing with the four battleground factions, and your gear in short. A click on an upgrade opens its
-  slot on the Paths tab.
-- The Guide tab is now the About tab, the last one: the addon's version, author and source, the guild it comes
-  from with its website, the commands, where the data comes from, and how assistants such as GrokBot, ChatGPT
-  and Claude can use your saved data. An address can be copied: click it and press Ctrl+C.
+  Points, the next rank's rewards, your progress and Marks of Honor), and beside it your standing with the four
+  battleground factions and your gear in short. A click on a battleground opens its rewards on the Paths tab.
+- The Guide tab is now the About tab: the addon's version, author and source, the guild it comes from with its
+  website, the commands, where the data comes from, and how assistants such as GrokBot, Claude Duet and ChatGPT
+  dots can use your saved data, which Warkit also saves on its own when your progress changes. An address can
+  be copied: click it and press Ctrl+C.
+- The Settings tab no longer has a button for the window's position.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
   `/warkit summary`.
 - Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of
   Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.
-- The bottom line of the window and the Reputation tab show the same icons next to their numbers.
+- The bottom line of the window shows the same icons next to its numbers.
 - Every reward row has a progress bar under its text, as wide as the share of the price you hold: red, then
   orange, then yellow as you get closer, green when it is ready to buy and blue for a quest reward.
 
 ### Fixed
 
+- The art along the top of the window no longer smears between its ends and the medallion: the rails are
+  plain at every width.
 - The names over other characters' heads no longer show through the window. The window still steps behind the
   game's own prompts, such as a battleground invitation or a ready check, and behind the world map.
 

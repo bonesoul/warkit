@@ -19,19 +19,16 @@ It saves what you spend to get PvP gear, and what you already have:
 
 ## Screenshots
 
-The window has six tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
+The window has five tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
 These are taken in game on a level 60 Horde rogue; the Overview tab, which the window opens on, the Paths tab
 and the About tab are newer than these pictures.
-
-**Reputation**: your standing with the four battleground factions and the rewards each standing opens.
-
-![The Reputation tab](assets/screenshots/reputation.jpg)
 
 **Changelog**: what changed in each version.
 
 ![The Changelog tab](assets/screenshots/changelog.jpg)
 
-**Settings**: the minimap button, saving your data, and the window's position.
+**Settings**: the minimap button and saving your data. This picture still shows the button for the window's
+position, which is gone.
 
 ![The Settings tab](assets/screenshots/settings.jpg)
 
@@ -71,20 +68,19 @@ Any other script can read the file too: it is plain, flat Lua.
 - `/warkit` opens the window. Drag the grip in its bottom right corner to resize it; a right-click on the grip
   brings back the usual size. The tabs on its right edge switch pages:
   - **Overview**: your rank and Rank Points with the rewards of the next rank, your honor and Marks of Honor,
-    the upgrades to go for next, and your standing with the four battleground factions.
+    your standing with the four battleground factions, and your gear in short.
   - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you
     hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
-    top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, gold, vendor
-    or quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
+    top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, and the
+    vendor with the gold price, or the quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
     list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
     to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
-    the world map. The list can be rows or a grid of icons, its parts fold, and a slider zooms the tree out.
+    the world map. The list can be rows or a grid of icons, its parts fold, and a slider or the mouse wheel zooms the tree out.
     The rewards can also be shown as a plain list, one row each with its next step.
-  - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Changelog**: what changed in each version.
-  - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
   - **About**: the addon's version, author and source, the guild it comes from, the commands, where the data
     comes from, and how to use your saved data with an assistant.
+  - **Settings**: the minimap button and saving your data.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
 - `/warkit summary` prints a short summary in chat: title, Honor Points, kills, battleground reputations, marks,
