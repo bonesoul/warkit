@@ -32,7 +32,7 @@
 //     Gurubashi Arena, the tabard quests), and which items each rank reward
 //     of the client's table stands for.
 //
-// Usage: go run . [-out path] [-cache dir] [-report] [-check]
+// Usage: go run . [-out path] [-cache dir] [-report] [-check] [-allow-lost]
 package main
 
 import (
@@ -65,8 +65,15 @@ const (
 
 var cacheDir string
 
-// checkRanks: also look every PvP rank up on Wowhead and report differences.
+// checkRanks: also look every PvP rank up on Wowhead and report differences,
+// and with it the facts of every item asked about.
 var checkRanks bool
+
+// allowLost: write the file even when an item loses a price the old file has.
+var allowLost bool
+
+// oldEntryRe reads one item of a data file: its id, its name and the rest.
+var oldEntryRe = regexp.MustCompile(`(?m)^    \[(\d+)\] = \{ name = "((?:[^"\\]|\\.)*)"(.*)$`)
 
 // fetch returns the body of url. With -cache, a copy under the cache folder is
 // used when present and written when not.
@@ -221,6 +228,7 @@ type vendor struct {
 	Name, Side, Map string
 	X, Y            float64
 	BG              string
+	Selects         []int // items AllTheThings gives the vendor by a "select" line, not as entries of their own
 }
 
 type quest struct {
@@ -251,6 +259,11 @@ var (
 	coordRe   = regexp.MustCompile(`coord = \{\s*([0-9.]+),\s*([0-9.]+),\s*MAP\.([A-Z0-9_]+)`)
 	commentRe = regexp.MustCompile(`--\s*(.+?)\s*$`)
 	setRe     = regexp.MustCompile(`^--\s*(Epic|Rare) set:`)
+	// A vendor's whole one-line list of items that are entries elsewhere:
+	//   sym = {{ "select", "itemID", 272589, 272578 }},
+	// The longer forms, which also exclude items, are not read.
+	selectRe = regexp.MustCompile(`^sym = \{\{\s*"select",\s*"itemID",((?:\s*\d+\s*,?)+)\}\},?$`)
+	numberRe = regexp.MustCompile(`\d+`)
 )
 
 // parseATT reads one AllTheThings data file. The files are written one
@@ -413,6 +426,12 @@ func applyAttributes(line string, f *frame) {
 		f.faction, f.standing = faction, standingIDs[m[2]]
 	}
 	if f.vendor != nil {
+		if m := selectRe.FindStringSubmatch(strings.TrimSpace(code)); m != nil {
+			for _, n := range numberRe.FindAllString(m[1], -1) {
+				id, _ := strconv.Atoi(n)
+				f.vendor.Selects = append(f.vendor.Selects, id)
+			}
+		}
 		if f.side != "" {
 			f.vendor.Side = f.side
 		}
@@ -524,17 +543,26 @@ type item struct {
 
 	// Facts the side and vendor rules read; not written to the data file.
 	SeenNPCs    []int // every vendor AllTheThings lists it under
-	Stands      []int // every standing AllTheThings writes on it
+	Reps        []rep // what AllTheThings writes about the standing it needs, once for each place it lists it
+	OwnStanding int   // the standing its own row asks for, counted as the game does; 0 for none
 	NeedFaction int   // the faction the item itself needs standing with
 	Races       int   // the races it allows, as the client's mask; 0 when not known
 	Buy         int   // its gold price at a vendor
+}
+
+// rep is one place AllTheThings lists a battleground item: the side, and the
+// faction and standing written there (0 when none is).
+type rep struct {
+	Side              string
+	Faction, Standing int
 }
 
 func main() {
 	out := flag.String("out", filepath.FromSlash("../../Warkit/Data.lua"), "file to write")
 	flag.StringVar(&cacheDir, "cache", "", "folder to keep downloads in (reused when present)")
 	report := flag.Bool("report", false, "print coverage and warnings")
-	flag.BoolVar(&checkRanks, "check", false, "compare every PvP rank with the one in Wowhead's tooltip")
+	flag.BoolVar(&checkRanks, "check", false, "compare every PvP rank with the one in Wowhead's tooltip, and those items' facts with Wowhead's")
+	flag.BoolVar(&allowLost, "allow-lost", false, "write the file even when an item loses a price the file being replaced has")
 	flag.Parse()
 
 	if err := run(*out, *report); err != nil {
@@ -641,39 +669,45 @@ func run(out string, report bool) error {
 
 	// Every honor and mark price the client knows, as cost keys.
 	clientCosts := map[string]bool{}
+	costRowsNow := map[int]string{} // honor row -> its price; "" for one this program cannot write down
 	for _, r := range costRows {
-		c := &cost{Marks: map[string]int{}}
-		for i := 0; i < 5; i++ {
-			n := strconv.Itoa(i)
-			switch currency, count := r.num("CurrencyID_"+n), r.num("CurrencyCount_"+n); {
-			case currency == honorCurrency:
-				c.Honor = count
-			case currency != 0 && count != 0:
-				c.Other = true
-			}
-			switch part, count := r.num("ItemID_"+n), r.num("ItemCount_"+n); {
-			case markKeys[part] != "":
-				c.Marks[markKeys[part]] = count
-			case part != 0 && count != 0:
-				c.Other = true
-			}
-		}
-		if c.Honor == 0 {
+		price, honor := honorRow(r)
+		if !honor {
 			continue // not an honor vendor's price
 		}
-		// An honor price is honor and marks and nothing else: a row that also
-		// asks for gold, another item or currency, a rating, a standing or an
-		// achievement is one this program cannot write down.
-		for _, column := range []string{"Money", "RequiredArenaRating", "ArenaBracket", "Flags", "MinFactionID", "MinReputation", "RequiredAchievement"} {
-			if r.num(column) != 0 {
-				c.Other = true
-			}
+		costRowsNow[r.num("ID")] = price
+		if price != "" {
+			clientCosts[price] = true
 		}
-		if c.Other {
-			stop("row %d of the client's cost table asks for more than honor and marks (%s and something else); the honor prices have to be looked at again", r.num("ID"), c.key())
+	}
+	// The honor rows against the ones of rules.go. A known row that changed
+	// stops the run: one cannot tell which items use it. A row that is new or
+	// gone is reported; whether an item lost its price shows further down.
+	for _, id := range sortedInts(honorCostRows) {
+		was := honorCostRows[id]
+		switch now, ok := costRowsNow[id]; {
+		case !ok && clientCosts[was]:
+			warn("row %d of the client's cost table (%s) is gone; another row still has that price", id, was)
+		case !ok:
+			warn("row %d of the client's cost table (%s) is gone, and no other row has that price", id, was)
+		case now == "":
+			stop("row %d of the client's cost table was %s and now asks for more than honor and marks; the honor prices have to be looked at again", id, was)
+		case now != was:
+			stop("row %d of the client's cost table was %s and is now %s; the honor prices have to be looked at again", id, was, now)
+		}
+	}
+	for _, id := range sortedInts(costRowsNow) {
+		if _, ok := honorCostRows[id]; ok {
 			continue
 		}
-		clientCosts[c.key()] = true
+		switch now := costRowsNow[id]; {
+		case now == "":
+			warn("the client's cost table has a new honor row %d that asks for more than honor and marks; no item of the data is known to use it", id)
+		case slices.Contains(sortedValues(honorCostRows), now):
+			warn("the client's cost table has a new honor row %d with a price already known (%s)", id, now)
+		default:
+			warn("the client's cost table has a new honor row %d with a new price (%s); no item of the data is known to use it", id, now)
+		}
 	}
 
 	vendors := map[int]*vendor{}
@@ -727,6 +761,9 @@ func run(out string, report bool) error {
 			ItemLvl: facts.num("ItemLevel"), ReqLvl: facts.num("RequiredLevel"), Inv: facts.num("InventoryType"),
 			Side: side, BG: bg, NeedFaction: facts.num("MinFactionID"), Races: facts.num("AllowableRace_0"),
 			Buy: facts.num("BuyPrice")}
+		if standing := facts.num("MinReputation"); standing > 0 {
+			it.OwnStanding = standing + 1 // the table counts from 0 (Hated), the game from 1
+		}
 		if it.Inv == 20 {
 			it.Inv = 5 // robes are chest pieces
 		}
@@ -791,7 +828,6 @@ func run(out string, report bool) error {
 		it := newItem(id, facts, "", bg)
 		it.Source = source
 		if source == "rep" {
-			standingOf(it, facts, bg)
 			it.Gold = facts.num("BuyPrice")
 		}
 		items[id], listedBy[id] = it, by
@@ -972,17 +1008,20 @@ func run(out string, report bool) error {
 			warn("item %d %q: the client's %s make it a %s item, AllTheThings a %s item; the client tables are used", s.ID, it.Name, by, was, it.Source)
 			it.Source = was
 		}
-		if s.Faction != 0 && it.Faction == 0 {
-			it.Faction, it.Standing = s.Faction, s.Standing
-		}
-		if s.Standing != 0 {
-			it.Stands = append(it.Stands, s.Standing)
-		}
-		// Required standing and gold price from the item's facts.
-		if it.Source == "rep" || it.Source == "quest" {
+		switch it.Source {
+		case "quest":
+			// A quest reward: the standing is the quest's, as AllTheThings
+			// writes it, or the item's own.
+			if s.Faction != 0 && it.Faction == 0 {
+				it.Faction, it.Standing = s.Faction, s.Standing
+			}
 			standingOf(it, facts, s.File)
-		}
-		if it.Source == "rep" {
+		case "rep":
+			// A vendor's item: its standing and faction are settled below,
+			// from its own row. What AllTheThings writes is kept to compare.
+			if s.NPC != 0 {
+				it.Reps = append(it.Reps, rep{s.Side, s.Faction, s.Standing})
+			}
 			it.Gold = facts.num("BuyPrice")
 		}
 	}
@@ -1060,6 +1099,15 @@ func run(out string, report bool) error {
 	vendorFromTables, vendorFromRules, vendorFromATT := 0, 0, 0
 	bgFromTables, bgFromATT, bgFromSpells := 0, 0, 0
 	vendorByFaction := 0
+	standingOwn, standingATT := 0, 0
+	// What AllTheThings' "select" lines give each vendor.
+	attSelects := map[int][]int{} // item -> vendors
+	for _, npc := range sortedInts(vendors) {
+		for _, id := range vendors[npc].Selects {
+			attSelects[id] = append(attSelects[id], npc)
+		}
+	}
+	vendorSame, vendorUnnamed, vendorOther := 0, 0, 0
 	// The battleground an item's spell is tied to, against the one the item
 	// is listed under: a check on every item, quest rewards included.
 	for _, id := range sortedItems(items) {
@@ -1117,8 +1165,36 @@ func run(out string, report bool) error {
 			default:
 				bgFromTables++
 			}
-			if it.Faction == 0 && it.Standing != 0 && it.Side != "" {
-				it.Faction = bgFactions[it.BG][it.Side]
+			// The standing it needs: its own row's. Where the row asks for
+			// none, AllTheThings' is taken, when it writes one and the same
+			// for every place. The faction is the row's, or for a row that
+			// names none, the battleground's of the item's side.
+			it.Standing, it.Faction = it.OwnStanding, 0
+			if it.Standing != 0 {
+				standingOwn++
+			} else {
+				for _, seen := range it.Reps {
+					switch {
+					case seen.Standing == 0 || seen.Standing == it.Standing:
+					case it.Standing == 0:
+						it.Standing = seen.Standing
+					default:
+						warn("item %d %q: AllTheThings writes standings %d and %d for it, and its own row asks for none; none is written", id, it.Name, it.Standing, seen.Standing)
+						it.Standing = -1
+					}
+				}
+				if it.Standing < 0 {
+					it.Standing = 0
+				}
+				if it.Standing != 0 {
+					standingATT++
+				}
+			}
+			if it.Standing != 0 {
+				it.Faction = it.NeedFaction
+				if it.Faction == 0 && it.Side != "" {
+					it.Faction = bgFactions[it.BG][it.Side]
+				}
 			}
 		}
 		found, source := where.Vendors[id], "the client's vendor tables say"
@@ -1137,14 +1213,25 @@ func run(out string, report bool) error {
 		case slices.Contains(found, it.NPC):
 			// Sold to both sides, an item has a vendor on each: AllTheThings'
 			// choice among them is kept, the data file has room for one.
+			vendorSame++
 		case it.NPC == 0:
-			warn("item %d %q: %s %s sells it, AllTheThings names no vendor; AllTheThings is not followed",
-				id, it.Name, source, pvpVendors[listed[found[0]]].Name)
+			if slices.Contains(attSelects[id], found[0]) {
+				vendorSame++ // AllTheThings gives it to the same vendor, by a "select" line
+			} else if len(attSelects[id]) > 0 {
+				vendorOther++
+				warn("item %d %q: %s %s sells it, AllTheThings gives it to vendor %d; AllTheThings is not followed",
+					id, it.Name, source, pvpVendors[listed[found[0]]].Name, attSelects[id][0])
+			} else {
+				vendorUnnamed++
+				warn("item %d %q: %s %s sells it, AllTheThings names no vendor; AllTheThings is not followed",
+					id, it.Name, source, pvpVendors[listed[found[0]]].Name)
+			}
 			it.NPC = found[0]
 			if it.Honor == 0 && len(it.Marks) == 0 {
 				it.Gold = it.Buy
 			}
 		default:
+			vendorOther++
 			warn("item %d %q: %s %s sells it, AllTheThings says vendor %d; AllTheThings is not followed",
 				id, it.Name, source, pvpVendors[listed[found[0]]].Name, it.NPC)
 			it.NPC = found[0]
@@ -1191,17 +1278,10 @@ func run(out string, report bool) error {
 		if it.Standing == 0 {
 			continue
 		}
-		for _, standing := range it.Stands {
-			if standing != it.Standing {
-				warn("item %d %q: AllTheThings writes standings %d and %d for the two sides; %d is used for both", id, it.Name, it.Standing, standing, it.Standing)
-				break
-			}
-		}
 		factions := bgFactions[it.BG]
 		if it.Faction == 0 && factions != nil {
 			// The item's own row names no faction, only a standing: it is the
 			// standing with the battleground's faction of the buyer's side.
-			// AllTheThings names one of the two; the data does not wait for it.
 			it.Factions = factions
 			factionsByBG++
 			continue
@@ -1211,6 +1291,31 @@ func run(out string, report bool) error {
 			continue
 		}
 		it.Factions = factions
+	}
+	// What AllTheThings writes about the standing of a battleground item,
+	// place by place, against what was settled above.
+	repSame, repNone, repOther := 0, 0, 0
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if it.Source != "rep" || it.Standing == 0 {
+			continue
+		}
+		for _, seen := range it.Reps {
+			faction := it.Faction
+			if it.Factions != nil {
+				faction = it.Factions[seen.Side]
+			}
+			switch {
+			case seen.Faction == 0 && seen.Standing == 0:
+				repNone++
+			case seen.Standing == it.Standing && (seen.Faction == faction || seen.Faction == 0):
+				repSame++
+			default:
+				repOther++
+				warn("item %d %q: it needs standing %d with faction %d (%s), AllTheThings writes standing %d with faction %d there; AllTheThings is not followed",
+					id, it.Name, it.Standing, faction, sideWord[seen.Side], seen.Standing, seen.Faction)
+			}
+		}
 	}
 
 	// The vendor list of rules.go against the reputation its stock needs.
@@ -1262,7 +1367,11 @@ func run(out string, report bool) error {
 
 	// rankOf settles an item's PvP rank: the one of the client's table. With
 	// -check, Wowhead's tooltip is read too and a difference is reported.
-	ranked, compared := 0, 0
+	// Wowhead only checks these items: when it does not answer, the run goes
+	// on, and the report says how many comparisons were not made.
+	var silent []int
+	var silentWhy error
+	ranked, rankSame, rankOther, rankUnknown := 0, 0, 0, 0
 	rankOf := func(it *item, rank int) (int, error) {
 		ranked++
 		if rank == 0 {
@@ -1273,14 +1382,18 @@ func run(out string, report bool) error {
 		}
 		found, err := web.item(it.ID)
 		if err != nil {
-			return 0, err
+			silent, silentWhy = append(silent, it.ID), err
+			return rank, nil
 		}
-		compared++
 		switch {
 		case !found.Found:
+			rankUnknown++
 			warn("item %d %q is not on Wowhead: its rank %d is not compared", it.ID, it.Name, rank)
 		case found.Rank != rank:
+			rankOther++
 			warn("item %d %q: the client's table gives rank %d, Wowhead's tooltip says %d; the client's table is used", it.ID, it.Name, rank, found.Rank)
+		default:
+			rankSame++
 		}
 		return rank, nil
 	}
@@ -1385,31 +1498,18 @@ func run(out string, report bool) error {
 			priceByATT++ // its facts are Wowhead's, which has no flags
 		}
 	}
-	// The rule and the client's cost table must hold the same prices: a price
-	// of the rule that left the table is out of date, and a price of the table
-	// the rule lacks is a new or a changed one.
-	rulePrices := map[string]bool{}
+	// A price of the rule that an item needs and the client's cost table does
+	// not have stops the run. One no item needs is only out of date.
+	for _, key := range sortedKeys(unlisted) {
+		stop("the price %s of rules.go is not a row of the client's cost table, and items of the data need it", key)
+	}
 	for _, p := range honorPrices {
 		c := &cost{Honor: p.Honor}
 		if p.Marks != 0 {
 			c.Marks = map[string]int{p.BG: p.Marks}
 		}
-		rulePrices[c.key()] = true
-	}
-	for _, honor := range sealPrices {
-		rulePrices[(&cost{Honor: honor}).key()] = true
-	}
-	for _, key := range sortedKeys(rulePrices) {
-		if !clientCosts[key] {
-			unlisted[key] = true
-		}
-	}
-	for _, key := range sortedKeys(unlisted) {
-		stop("the price %s of rules.go is not a row of the client's cost table", key)
-	}
-	for _, key := range sortedKeys(clientCosts) {
-		if !rulePrices[key] {
-			stop("the client's cost table has the honor price %s, which no price of rules.go stands for", key)
+		if !clientCosts[c.key()] && !unlisted[c.key()] {
+			warn("the price %s of rules.go is not a row of the client's cost table; no item of the data needs it", c.key())
 		}
 	}
 
@@ -1530,7 +1630,59 @@ func run(out string, report bool) error {
 				warn("item %d %q: cost %s is not a row of the client cost table", it.ID, it.Name, c.key())
 			}
 		} else if (it.Source == "honor" || it.Source == "seal") && it.Gold == 0 {
-			warn("item %d %q: no cost known", it.ID, it.Name)
+			stop("item %d %q is sold by an honor vendor and has no price: no honor, no marks, no gold", it.ID, it.Name)
+		}
+	}
+
+	// With -check, Wowhead is the second opinion on an item's facts too: for
+	// every item it was asked about for a rank, and every item whose facts
+	// come from a hotfix row. The slot is counted apart: Wowhead numbers a few
+	// slots otherwise than the client.
+	factsAsked, factsSame, factsUnknown, factsSilent := 0, 0, 0, 0
+	var slotOther []int
+	if checkRanks {
+		for _, id := range sortedItems(items) {
+			it := items[id]
+			facts, ok := sparse[id]
+			if !ok || (it.Rank == 0 && !hotfixed[id]) || it.Source == "upgrade" {
+				continue // an upgrade's rank is its seal's: it was not asked about
+			}
+			factsAsked++
+			found, err := web.item(id)
+			if err != nil {
+				factsSilent++
+				if !slices.Contains(silent, id) {
+					silent, silentWhy = append(silent, id), err
+				}
+				continue
+			}
+			if !found.Found {
+				factsUnknown++
+				continue
+			}
+			theirs, same := found.row(), true
+			for _, column := range []string{"Display_lang", "OverallQualityID", "ItemLevel", "RequiredLevel", "BuyPrice", "MinFactionID", "MinReputation"} {
+				if column == "BuyPrice" && it.Gold == 0 {
+					continue // not sold for gold: the data writes no gold price
+				}
+				ours := facts[column]
+				if column != "Display_lang" {
+					ours = strconv.Itoa(facts.num(column))
+				}
+				if ours != theirs[column] {
+					same = false
+					warn("item %d %q: %s is %q in the client's tables and %q on Wowhead; the client's tables are used", id, it.Name, column, ours, theirs[column])
+				}
+			}
+			if same {
+				factsSame++
+			}
+			if facts.num("InventoryType") != found.Inv {
+				slotOther = append(slotOther, id)
+			}
+		}
+		if len(silent) > 0 {
+			warn("Wowhead did not answer for %d items, so their ranks and facts are not compared with it (%v)", len(silent), silentWhy)
 		}
 	}
 
@@ -1613,8 +1765,21 @@ func run(out string, report bool) error {
 	// What the window relies on, checked on the items as they will be written.
 	for _, id := range sortedItems(items) {
 		it := items[id]
-		if it.Source == "rep" && it.Standing != 0 && it.Faction == 0 && len(it.Factions) == 0 {
-			stop("item %d %q needs standing %d but names no faction: the window would not ask for the standing", id, it.Name, it.Standing)
+		if it.Source == "rep" && it.Standing != 0 && it.Faction == 0 && (it.Factions["H"] == 0 || it.Factions["A"] == 0) {
+			stop("item %d %q needs standing %d but names no faction, or not one for each side: the window would not ask for the standing", id, it.Name, it.Standing)
+		}
+		if factions := bgFactions[it.BG]; it.Source == "rep" && it.Standing != 0 && factions != nil {
+			for _, side := range []string{"H", "A"} {
+				faction := it.Faction
+				if it.Factions != nil {
+					faction = it.Factions[side]
+				} else if it.Side != side {
+					continue
+				}
+				if faction != factions[side] {
+					stop("item %d %q of battleground %q needs standing with faction %d for %s, which is not that side's faction there", id, it.Name, it.BG, faction, sideWord[side])
+				}
+			}
 		}
 		for _, npc := range append([]int{it.NPC}, it.NPCs["H"], it.NPCs["A"]) {
 			if npc != 0 && (vendors[npc] == nil || vendors[npc].Name == "") {
@@ -1628,6 +1793,42 @@ func run(out string, report bool) error {
 		}
 		if it.Source == "upgrade" && (items[it.From] == nil || items[it.Seal] == nil) {
 			stop("epic %d %q names a rare piece (%d) or a seal (%d) that is not in the data", id, it.Name, it.From, it.Seal)
+		}
+	}
+
+	// The file about to be replaced: an item that has a price there and none
+	// now has lost it, which no source should do quietly.
+	lost, gone := 0, 0
+	if old, err := os.ReadFile(out); err == nil {
+		for _, m := range oldEntryRe.FindAllStringSubmatch(string(old), -1) {
+			id, _ := strconv.Atoi(m[1])
+			if !strings.Contains(m[3], ` src = "`) {
+				continue // a vendor or a quest, not an item
+			}
+			it := items[id]
+			if it == nil {
+				gone++
+				warn("item %d %q is in the data file being replaced and not in the new one", id, m[2])
+				continue
+			}
+			for _, part := range []struct {
+				Name string
+				Had  bool
+				Has  bool
+			}{
+				{"honor price", strings.Contains(m[3], " honor = "), it.Honor != 0},
+				{"mark price", strings.Contains(m[3], " marks = "), len(it.Marks) != 0},
+				{"gold price", strings.Contains(m[3], " gold = "), it.Gold != 0},
+			} {
+				if part.Had && !part.Has {
+					lost++
+					if allowLost {
+						warn("item %d %q has a %s in the data file being replaced and none now", id, it.Name, part.Name)
+					} else {
+						stop("item %d %q has a %s in the data file being replaced and none now; run with -allow-lost when that is right", id, it.Name, part.Name)
+					}
+				}
+			}
 		}
 	}
 
@@ -1686,7 +1887,7 @@ func run(out string, report bool) error {
 		fmt.Printf("%d battleground vendor items have their battleground from the client tables (%d of them from the area of their spell); %d from AllTheThings alone\n", bgFromTables, bgFromSpells, bgFromATT)
 		fmt.Printf("%d items are twins of the other side's form; the factions' names decide %d of them\n", len(twins), len(twins)-len(twinsByWords))
 		fmt.Printf("%d items are confirmed at their vendor by the client's vendor tables\n", len(confirmed))
-		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table; %d compared with Wowhead\n", ranked, compared)
+		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table\n", ranked)
 		total := 0
 		var rules []string
 		for _, how := range sortedKeys(sideBy) {
@@ -1704,14 +1905,40 @@ func run(out string, report bool) error {
 		fmt.Printf("%d items have their vendor from the client's vendor tables, %d by the faction they need, %d by the rules of rules.go; %d from AllTheThings alone\n", vendorFromTables, vendorByFaction, vendorFromRules, vendorFromATT)
 		fmt.Printf("%d vendors are placed by the client tables; %d by AllTheThings alone\n", placed, placedByATT)
 		fmt.Printf("%d items sold to both sides have a vendor for each side: %d by the client's vendor tables, %d by the rules of rules.go\n", bothSides, bothStocked, bothSides-bothStocked)
-		fmt.Printf("%d of them take their two factions from their battleground alone (AllTheThings names none for them)\n", factionsByBG)
+		fmt.Printf("%d of them need a standing, with their battleground's faction of the buyer's side: their own row names no faction\n", factionsByBG)
+		// What a second source confirms. "Decided by" is in the lines above.
+		confirmed, unrecorded := 0, 0
+		for _, it := range items {
+			if (it.Source == "honor" || it.Source == "seal") && it.Honor != 0 {
+				if it.Mirrored {
+					unrecorded++
+				} else {
+					confirmed++
+				}
+			}
+		}
+		fmt.Println("checked against AllTheThings:")
+		fmt.Printf("  honor prices: %d are the price AllTheThings records for the same item; it records none for %d (a difference is a warning)\n", confirmed, unrecorded)
+		fmt.Printf("  vendors: %d of %d are the vendor AllTheThings names too; it names none for %d, another for %d\n", vendorSame, vendorSame+vendorUnnamed+vendorOther, vendorUnnamed, vendorOther)
+		fmt.Printf("  standings: %d from the item's own row, %d taken from AllTheThings where the row asks for none\n", standingOwn, standingATT)
+		fmt.Printf("  standings: of the places AllTheThings lists these items, %d write the same standing and faction, %d write none, %d another\n", repSame, repNone, repOther)
+		if checkRanks {
+			fmt.Println("checked against Wowhead:")
+			fmt.Printf("  ranks: of %d, %d are the rank of Wowhead's tooltip, %d differ, %d are not on Wowhead, %d got no answer\n",
+				ranked, rankSame, rankOther, rankUnknown, ranked-rankSame-rankOther-rankUnknown)
+			fmt.Printf("  facts (name, quality, levels, gold price, faction, standing): %d items asked, %d agree in all, %d differ, %d are not on Wowhead, %d got no answer\n",
+				factsAsked, factsSame, factsAsked-factsSame-factsUnknown-factsSilent, factsUnknown, factsSilent)
+			fmt.Printf("  slot: %d of them are numbered otherwise on Wowhead: %v\n", len(slotOther), slotOther)
+		} else {
+			fmt.Println("not checked against Wowhead: run with -check")
+		}
+		fmt.Printf("%d prices of the data file being replaced are lost, %d of its items are gone\n", lost, gone)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)
 		}
 	}
 	if len(problems) > 0 {
-		sort.Strings(problems)
 		return fmt.Errorf("%d problems stop the run, and the data file is left as it is:\n  %s", len(problems), strings.Join(problems, "\n  "))
 	}
 	return nil
@@ -1893,6 +2120,59 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// honorRow reads one row of the client's cost table. honor is false for a
+// row that asks for no honor. An honor price is one amount of honor, marks,
+// and nothing else: for a row that names honor or a mark twice, or also asks
+// for gold, another item or currency, a rating, a standing or an achievement,
+// price is "", since this program cannot write it down.
+func honorRow(r row) (price string, honor bool) {
+	c := &cost{Marks: map[string]int{}}
+	honors, other := 0, false
+	for i := 0; i < 5; i++ {
+		n := strconv.Itoa(i)
+		switch currency, count := r.num("CurrencyID_"+n), r.num("CurrencyCount_"+n); {
+		case currency == honorCurrency:
+			c.Honor += count
+			honors++
+		case currency != 0 && count != 0:
+			other = true
+		}
+		switch part, count := r.num("ItemID_"+n), r.num("ItemCount_"+n); {
+		case markKeys[part] != "":
+			if _, twice := c.Marks[markKeys[part]]; twice {
+				other = true
+			}
+			c.Marks[markKeys[part]] += count
+		case part != 0 && count != 0:
+			other = true
+		}
+	}
+	if honors == 0 {
+		return "", false
+	}
+	if honors > 1 {
+		other = true
+	}
+	for _, column := range []string{"Money", "RequiredArenaRating", "ArenaBracket", "Flags", "MinFactionID", "MinReputation", "RequiredAchievement"} {
+		if r.num(column) != 0 {
+			other = true
+		}
+	}
+	if other {
+		return "", true
+	}
+	return c.key(), true
+}
+
+func sortedValues(m map[int]string) []string {
+	var out []string
+	for _, v := range m {
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func sortedInts[V any](m map[int]V) []int {

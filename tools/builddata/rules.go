@@ -168,6 +168,38 @@ var honorPrices = []struct {
 	{3, 1, []int{12}, 5250, 0, ""},
 }
 
+// honorCostRows are the rows of the client's cost table (ItemExtendedCost) that
+// ask for honor, as they were when the prices above were last looked at: row
+// id to price, in the form "honor,mark=count". No table says which item uses
+// which row, so a row that changes cannot be followed to its items: the run
+// stops, and a person looks at the prices again. A row that is new or gone is
+// reported.
+var honorCostRows = map[int]string{
+	11575: "9000,AV=15",
+	11576: "6350,AB=10",
+	11577: "4500,AB=10",
+	11578: "9350,AB=15",
+	11579: "4500,WSG=10",
+	11580: "7500,WSG=10",
+	11581: "6000,AB=10",
+	11582: "9000,WSG=15",
+	11583: "7500,DI=10",
+	11584: "2650",
+	11585: "2250",
+	11586: "1200",
+	11587: "2650",
+	11588: "1200",
+	11589: "2250",
+	11590: "1500",
+	11591: "2650",
+	11592: "1500",
+	11593: "12000,DI=10",
+	11594: "22500,AV=20",
+	11595: "7500,DI=10",
+	11596: "5250",
+	11706: "10500,DI=10",
+}
+
 // sealPrices is the honor an Emboldened Seal costs, by the inventory type it
 // upgrades.
 var sealPrices = map[int]int{1: 2650, 5: 2650, 7: 2650, 3: 2250, 10: 2250, 6: 1500, 8: 1500, 9: 1200}
