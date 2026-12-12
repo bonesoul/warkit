@@ -19,13 +19,9 @@ It saves what you spend to get PvP gear, and what you already have:
 
 ## Screenshots
 
-The window has eight tabs. These are taken in game on a level 60 Horde rogue; the Paths tab is newer than
+The window has seven tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
+These are taken in game on a level 60 Horde rogue; the Paths tab, which the window opens on, is newer than
 these pictures.
-
-**Gear**: honor, Marks of Honor and rank on top, every gear slot with its best PvP reward, and what the chosen
-reward costs and still needs.
-
-![The Gear tab](assets/screenshots/gear.jpg)
 
 **All Gear**: every reward that beats what you wear, slot by slot, next to what you wear in the chosen slot.
 
@@ -86,15 +82,13 @@ Any other script can read the file too: it is plain, flat Lua.
 
 - `/warkit` opens the window. Drag the grip in its bottom right corner to resize it; a right-click on the grip
   brings back the usual size. The tabs on its right edge switch pages:
-  - **Gear**: honor, the four Marks of Honor and your PvP rank on top; every gear slot with its best PvP reward
-    and that reward's status (Ready, Quest, the share of the price you hold, or Best when nothing beats what you
-    wear); the next upgrade with its price, what you still need and where it comes from; and the closest upgrade
-    of every slot. Click a slot or a reward to see it.
+  - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you
+    hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
+    top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, gold, vendor
+    or quest), each with a progress bar and coloured by how far you are. Pick a rank in the same list to see the
+    rewards that rank unlocks.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
-  - **Paths**: pick a gear slot and see its upgrades as a tree: what you wear on top, each reward under it, and
-    under each reward the steps to it (rank, standing, honor, marks, gold, vendor or quest), coloured by how far
-    you are. Pick a rank in the same list to see the rewards that rank unlocks.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
     with what each gives and how much of your gear needs it. Click a rank to list its rewards.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.

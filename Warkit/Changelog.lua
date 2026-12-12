@@ -11,15 +11,18 @@ WarkitChangelog = {
         title = "New",
         items = {
           "Paths tab: pick a gear slot on the left and see its upgrades as a tree on the right. What you wear is on top, each reward hangs under it, and under each reward are the steps to it in order: the rank or standing it needs, the pieces to hold, the honor, marks and gold to save, and where to buy it or which quest gives it. A step is green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the details; click a reward to open it on the All Gear tab. The list also has the 14 ranks: pick one to see the rewards it unlocks for you, each with its steps.",
+          "Every card of the Paths tab has a thin progress bar under its text: how much of the honor, marks or gold you hold, how far you are to the rank or the standing, and for a reward the share of its whole price. The bar is red, then orange, then yellow as it fills, and green when that step is done.",
           "The window can be resized: drag the grip in its bottom right corner to any width and height. A larger window shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on the grip brings back the usual size.",
         },
       },
       {
         title = "Changed",
         items = {
+          "The Gear tab is gone: the Paths tab does its job, and the window now opens on it.",
+          "Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.",
           "/warkit on its own now opens the window; /warkit show still works. The summary in chat moved to /warkit summary.",
           "Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.",
-          "The honor and Marks of Honor tiles, the bottom line of the window and the Reputation tab show the same icons next to their numbers.",
+          "The bottom line of the window and the Reputation tab show the same icons next to their numbers.",
           "The rank ladder shows each rank's badge next to its name.",
           "Click a rank in the ladder to list its rewards under it: the actual pieces you can use, each with its slot and how close you are to buying it. A click on a piece that is an upgrade opens it on the All Gear tab.",
           "Every reward row has a progress bar under its text, as wide as the share of the price you hold: red, then orange, then yellow as you get closer, green when it is ready to buy and blue for a quest reward.",
