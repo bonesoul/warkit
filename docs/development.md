@@ -19,6 +19,8 @@ shipped in the zip. Nothing is fetched while you play.
   say nothing, AllTheThings' word stands: items without an appearance and without a faction, such as
   consumables, trinkets, mounts and battle standards, and about half of the epic set pieces. Where both speak,
   the builder reports each difference and uses the tables.
+- An item sold to both sides has a vendor on each side and needs standing with that side's faction. The data
+  file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own.
 - The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
   battleground. The builder checks the list against the reputation each vendor's stock needs and against
   AllTheThings, which also gives where each vendor stands.

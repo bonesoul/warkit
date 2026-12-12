@@ -499,10 +499,17 @@ type item struct {
 	Mirrored bool
 	Checked  bool // the honor and mark cost matches a row of the client's cost table
 
+	// Sold to both sides: the vendor and the faction of each side, keyed "H"
+	// and "A". They take the place of NPC and Faction in the data file.
+	NPCs     map[string]int
+	Factions map[string]int
+
 	// Facts the side and vendor rules read; not written to the data file.
-	NeedFaction int // the faction the item itself needs standing with
-	Races       int // the races it allows, as the client's mask; 0 when not known
-	Buy         int // its gold price at a vendor
+	SeenNPCs    []int // every vendor AllTheThings lists it under
+	Stands      []int // every standing AllTheThings writes on it
+	NeedFaction int   // the faction the item itself needs standing with
+	Races       int   // the races it allows, as the client's mask; 0 when not known
+	Buy         int   // its gold price at a vendor
 }
 
 func main() {
@@ -674,6 +681,7 @@ func run(out string, report bool) error {
 			if s.NPC != 0 {
 				// An officer accessory or a mount, with a gold price of its own.
 				it.NPC, it.Gold = s.NPC, facts.num("BuyPrice")
+				it.SeenNPCs = append(it.SeenNPCs, s.NPC)
 			}
 			if s.Group != "" {
 				groupOf[s.ID] = s
@@ -683,6 +691,7 @@ func run(out string, report bool) error {
 			}
 		case s.NPC != 0:
 			it.Source, it.NPC = "rep", s.NPC
+			it.SeenNPCs = append(it.SeenNPCs, s.NPC)
 		case s.Quest != 0 && it.Source == "":
 			it.Source, it.Quest = "quest", s.Quest
 			it.Quests = []int{s.Quest}
@@ -691,6 +700,9 @@ func run(out string, report bool) error {
 		}
 		if s.Faction != 0 && it.Faction == 0 {
 			it.Faction, it.Standing = s.Faction, s.Standing
+		}
+		if s.Standing != 0 {
+			it.Stands = append(it.Stands, s.Standing)
 		}
 		// Required standing and gold price from the item's facts.
 		if it.Source == "rep" || it.Source == "quest" {
@@ -843,6 +855,46 @@ func run(out string, report bool) error {
 			it.BG = bg
 		}
 	}
+	// An item sold to both sides has a vendor on each side, and needs standing
+	// with that side's faction of the battleground. The vendors come from the
+	// client tables first, then from the places AllTheThings lists the item.
+	bothSides := 0
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if it.Side != "" || it.NPC == 0 {
+			continue
+		}
+		bySide := map[string]int{}
+		for _, npc := range append(slices.Clone(where.Vendors[id]), it.SeenNPCs...) {
+			if i, ok := listed[npc]; ok {
+				if side := pvpVendors[i].Side; side != "" && bySide[side] == 0 {
+					bySide[side] = npc
+				}
+			}
+		}
+		if bySide["H"] == 0 || bySide["A"] == 0 {
+			warn("item %d %q is sold to both sides but only one side's vendor is known; that one is written for both", id, it.Name)
+			continue
+		}
+		it.NPCs = bySide
+		bothSides++
+		if it.Standing == 0 {
+			continue
+		}
+		for _, standing := range it.Stands {
+			if standing != it.Standing {
+				warn("item %d %q: AllTheThings writes standings %d and %d for the two sides; %d is used for both", id, it.Name, it.Standing, standing, it.Standing)
+				break
+			}
+		}
+		factions := bgFactions[it.BG]
+		if factions == nil || (it.Faction != factions["H"] && it.Faction != factions["A"]) {
+			warn("item %d %q is sold to both sides and needs standing with faction %d, which is not a faction of battleground %q; it is written for both sides", id, it.Name, it.Faction, it.BG)
+			continue
+		}
+		it.Factions = factions
+	}
+
 	// The vendor list of rules.go against the reputation its stock needs.
 	for _, v := range pvpVendors {
 		for _, id := range sortedInts(stock[v.ID]) {
@@ -1048,6 +1100,9 @@ func run(out string, report bool) error {
 	usedVendors, usedQuests := map[int]bool{}, map[int]bool{}
 	for _, it := range items {
 		usedVendors[it.NPC] = true
+		for _, npc := range it.NPCs {
+			usedVendors[npc] = true
+		}
 		usedQuests[it.Quest] = true
 		for _, q := range it.Quests {
 			usedQuests[q] = true
@@ -1137,6 +1192,7 @@ func run(out string, report bool) error {
 		fmt.Printf("%d vendor items have their side from the client tables (%s)\n", total, strings.Join(rules, ", "))
 		fmt.Printf("%d vendor items have their side from AllTheThings alone (%s)\n", alone, strings.Join(kinds, ", "))
 		fmt.Printf("%d items have their vendor from the client tables; %d from AllTheThings alone\n", vendorFromTables, vendorFromATT)
+		fmt.Printf("%d items sold to both sides have a vendor for each side\n", bothSides)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)
@@ -1166,6 +1222,8 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("--   src: honor (honor hall vendor; `npc` when it is one that sells for gold),\n")
 	b.WriteString("--   upgrade (rare piece `from` + `seal`), seal (upgrades inventory type `slot`),\n")
 	b.WriteString("--   rep (battleground vendor `npc`), quest (reward of `quest`; `quests` when each side has its own),\n")
+	b.WriteString("--   npcs and factions { H = , A = }: sold to both sides, the vendor and the faction of each\n")
+	b.WriteString("--   (in place of npc and faction),\n")
 	b.WriteString("--   chest (found in the item `chest`, the bag of the Gurubashi Arena's treasure chest),\n")
 	b.WriteString("--   bg battleground, honor, marks, gold (copper), rank PvP rank needed,\n")
 	b.WriteString("--   faction + standing (5 Friendly, 6 Honored, 7 Revered, 8 Exalted),\n")
@@ -1230,13 +1288,17 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 		if it.Rank != 0 {
 			add("rank = %d", it.Rank)
 		}
-		if it.Faction != 0 {
+		if it.Factions != nil {
+			add("factions = { H = %d, A = %d }", it.Factions["H"], it.Factions["A"])
+		} else if it.Faction != 0 {
 			add("faction = %d", it.Faction)
 		}
 		if it.Standing != 0 {
 			add("standing = %d", it.Standing)
 		}
-		if it.NPC != 0 {
+		if it.NPCs != nil {
+			add("npcs = { H = %d, A = %d }", it.NPCs["H"], it.NPCs["A"])
+		} else if it.NPC != 0 {
 			add("npc = %d", it.NPC)
 		}
 		if it.Quest != 0 {
