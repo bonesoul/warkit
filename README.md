@@ -17,9 +17,9 @@ It saves what you spend to get PvP gear, and what you already have:
 - **Equipped gear**: the item in every slot, with item level, quality and enchant/gem data.
 - **Bag contents**: every item in your bags, with counts, plus total and free slots.
 
-## Why
+## The saved file and assistants
 
-The addon was written for GrokBot, the author's assistant bot. GrokBot reads the saved file and builds a PvP
+The saved file was first written for GrokBot, the author's assistant bot. GrokBot reads it and builds a PvP
 gearing page from it:
 
 - what you can buy right now, ranked by how big an upgrade it is;
@@ -27,7 +27,8 @@ gearing page from it:
 - where to farm it fastest on your server;
 - your equipped item next to the best PvP option for each slot, and a sortable table of all PvP gear.
 
-The addon has no window and changes nothing in the game. It only reads and saves.
+Warkit changes nothing in the game. It reads your character's data, shows it in its own window and saves the
+file; it never buys, equips or moves anything.
 
 ## Use it with your own assistant
 
