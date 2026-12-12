@@ -17,6 +17,39 @@ It saves what you spend to get PvP gear, and what you already have:
 - **Equipped gear**: the item in every slot, with item level, quality and enchant/gem data.
 - **Bag contents**: every item in your bags, with counts, plus total and free slots.
 
+## Screenshots
+
+The window has seven tabs. These are taken in game on a level 60 Horde rogue.
+
+**Gear**: honor, Marks of Honor and rank on top, every gear slot with its best PvP reward, and what the chosen
+reward costs and still needs.
+
+![The Gear tab](docs/screenshots/gear.jpg)
+
+**All Gear**: every reward that beats what you wear, slot by slot, next to what you wear in the chosen slot.
+
+![The All Gear tab](docs/screenshots/all-gear.jpg)
+
+**Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks.
+
+![The Honor & Rank tab](docs/screenshots/honor-rank.jpg)
+
+**Reputation**: your standing with the four battleground factions and the rewards each standing opens.
+
+![The Reputation tab](docs/screenshots/reputation.jpg)
+
+**Guide**: what the statuses mean, where rewards come from, and the commands.
+
+![The Guide tab](docs/screenshots/guide.jpg)
+
+**Changelog**: what changed in each version.
+
+![The Changelog tab](docs/screenshots/changelog.jpg)
+
+**Settings**: the minimap button, saving your data, and the window's position.
+
+![The Settings tab](docs/screenshots/settings.jpg)
+
 ## The saved file and assistants
 
 The saved file was first written for GrokBot, the author's assistant bot. GrokBot reads it and builds a PvP
@@ -159,6 +192,7 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
 - `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the scanner that saves your data
   (`Warkit.lua`), the reward data (`Data.lua`), the list of changes (`Changelog.lua`) and the window (`UI.lua`).
 - `CHANGELOG.md`: what changed in each version.
+- `docs/screenshots/`: the pictures of the window shown in this file.
 - `tools/builddata/`: the Go program that writes `Data.lua`.
 - `tools/buildchangelog/`: the Go program that writes `Changelog.lua` from `CHANGELOG.md`.
 - `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
