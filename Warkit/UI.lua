@@ -1617,11 +1617,11 @@ local function buildAboutPage(page)
     .. assistant("grokbot", "GrokBot") .. ", " .. assistant("claude", "Claude Duet") .. " and " .. assistant("chatgpt", "ChatGPT dots")
     .. " can read it and make your PvP gearing plan: what to buy now, what to save for and where to farm it.")
   y = y + tall(text, 54) + 8
-  text = paragraph(right, y, "Warkit saves on its own: when you log in or out, when you open this window, and a moment after "
-    .. "your honor, rank, kills, reputation, bags or gear change. /warkit dump saves at once.")
+  text = paragraph(right, y, "Warkit updates your data on its own: when you log in or out, when you open this window, and a moment after "
+    .. "your honor, rank, kills, reputation, bags or gear change. /warkit dump does it at once.")
   y = y + tall(text, 36) + 10
   for index, spec in ipairs({
-    { "1.  Get the file on disk", "/reload, or log out" },
+    { "1.  Get the file on disk", "/reload, or log out: the game writes it only then" },
     { "2.  Give the assistant the file", "SavedVariables\\Warkit.lua" },
     { "3.  Ask it", "for your PvP gearing plan" },
   }) do
