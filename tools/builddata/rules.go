@@ -88,6 +88,47 @@ const (
 	raceOrc   = 2
 )
 
+// pvpCovenant is the reward track of the client's RenownRewards table that
+// holds the PvP ranks.
+const pvpCovenant = 46
+
+// honorSold is the bit of ItemSparse.Flags_0 the client sets on every item
+// bought for honor: the honor vendors' armor, weapons and accessories, the
+// epic pieces and the seals. It is clear on what the same vendors sell for
+// gold alone (mounts, tabards, battle standards) and on battleground items.
+const honorSold = 0x1000
+
+// What an honor vendor item costs. The client's cost table has every price as
+// a row, but no table ties an item to its row; the price follows the item's
+// quality, item level and slot, not its side or class. Marks is the number of
+// marks of battleground BG. A price here that is no row of the cost table is
+// reported and not used; AllTheThings, which records the price of one side's
+// items, is compared with each.
+var honorPrices = []struct {
+	Quality, ItemLvl int
+	Invs             []int
+	Honor, Marks     int
+	BG               string
+}{
+	{3, 60, []int{1}, 9000, 15, "AV"},
+	{3, 60, []int{2, 8}, 7500, 10, "DI"},
+	{3, 60, []int{3}, 6350, 10, "AB"},
+	{3, 60, []int{5}, 9350, 15, "AB"},
+	{3, 60, []int{6}, 6000, 10, "AB"},
+	{3, 60, []int{7}, 9000, 15, "WSG"},
+	{3, 60, []int{9}, 4500, 10, "WSG"},
+	{3, 60, []int{10}, 7500, 10, "WSG"},
+	{3, 60, []int{16}, 4500, 10, "AB"},
+	{4, 65, []int{13, 15, 21, 22, 26}, 12000, 10, "DI"},
+	{4, 65, []int{14, 23}, 10500, 10, "DI"},
+	{4, 65, []int{17}, 22500, 20, "AV"},
+	{3, 1, []int{12}, 5250, 0, ""},
+}
+
+// sealPrices is the honor an Emboldened Seal costs, by the inventory type it
+// upgrades.
+var sealPrices = map[int]int{1: 2650, 5: 2650, 7: 2650, 3: 2250, 10: 2250, 6: 1500, 8: 1500, 9: 1200}
+
 // Items the vendors above sell that are left out: the window plans gear and
 // rank rewards that are kept, not consumables that are used up.
 var skipItems = map[int]string{

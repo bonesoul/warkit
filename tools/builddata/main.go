@@ -2,11 +2,11 @@
 // WoW Forever with its source, cost and requirements.
 //
 // Sources, read on every run (no game client is downloaded):
-//   - AllTheThings (MIT), .contrib/.db/forever: the honor and mark costs it
-//     has recorded and the battleground quests with their rewards. Also the
-//     vendor items no client table lists, with their battleground, and the
-//     side of an item where the client tables say nothing. For everything
-//     else it is the check: each difference from the tables is reported.
+//   - AllTheThings (MIT), .contrib/.db/forever: the battleground quests with
+//     their rewards. Also the vendor items no client table lists, with their
+//     battleground, and the side of an item where the client tables say
+//     nothing. For everything else it is the check: each difference from the
+//     tables, and from the honor prices of rules.go, is reported.
 //   - wago.tools, product wowf, newest build: the client tables as CSV.
 //     ItemSparse, Item and ItemExtendedCost for item facts, gold prices,
 //     required standings and to check each cost against the client's own cost
@@ -17,13 +17,18 @@
 //     GlobalStrings and the same vendor tables for which vendor sells an item
 //     and to which side (derive.go), UiMapAssignment and UiMap for where a
 //     vendor stands; AllTheThings is compared and each difference reported.
-//   - Wowhead's WoW Forever item feed (wowhead.go): the facts of items the
-//     client table has no row for. With -check, also the PvP rank in each
-//     tooltip, to compare with the client's.
+//   - The DBCache file Raidbots collects for the build (hotfix.go): the
+//     hotfix rows of ItemSparse, for items the client table has no row for or
+//     an older row.
+//   - Wowhead's WoW Forever item feed (wowhead.go): the facts of items that
+//     have no row in either, or in the table when the hotfix file cannot be
+//     read. With -check, also the PvP rank in each tooltip, to compare with
+//     the client's.
 //   - rules.go: the few hand-kept facts no source has in a form that can be
-//     read (who the PvP vendors are and what kind of item each sells, rewards
-//     of the Gurubashi Arena, the tabard quests), and which items each rank
-//     reward of the client's table stands for.
+//     read (who the PvP vendors are and what kind of item each sells, what an
+//     honor vendor item costs by quality, item level and slot, rewards of the
+//     Gurubashi Arena, the tabard quests), and which items each rank reward
+//     of the client's table stands for.
 //
 // Usage: go run . [-out path] [-cache dir] [-report] [-check]
 package main
@@ -553,9 +558,75 @@ func run(out string, report bool) error {
 	if err != nil {
 		return err
 	}
+	var warnings []string
+	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
+
 	sparse := map[int]row{}
 	for _, r := range sparseRows {
 		sparse[r.num("ID")] = r
+	}
+	// Hotfix rows: what the server sent the client after its tables were
+	// built. They fill in the items the table has no row for, and stand in
+	// place of the rows they change. Without the file the run goes on, and
+	// such items are asked of Wowhead.
+	hotfixed := map[int]bool{}    // items whose row is a hotfix row alone
+	changed := map[int][]string{} // item -> what a hotfix row changes in its table row
+	hotfixRead, hotfixUnsure := 0, 0
+	if hot, unsure, err := clientHotfixes(build); err != nil {
+		warn("the hotfix rows of the item table could not be read (%v); items without a table row are asked of Wowhead", err)
+	} else {
+		same, both := 0, 0
+		for id, r := range hot {
+			if old, ok := sparse[id]; ok {
+				both++
+				if old["Display_lang"] == r["Display_lang"] {
+					same++
+				}
+			}
+		}
+		if both > 0 && same*10 < both*9 {
+			warn("the hotfix rows of the item table name %d of %d known items differently; they are not used", both-same, both)
+		} else {
+			hotfixRead, hotfixUnsure = len(hot), unsure
+			floats := map[string]bool{}
+			for _, f := range itemSparseLayout {
+				if f.Kind == 'f' {
+					floats[f.Name] = true
+					for i := 0; i < f.Count; i++ {
+						floats[f.Name+"_"+strconv.Itoa(i)] = true
+					}
+				}
+			}
+			for _, id := range sortedInts(hot) {
+				r, old := hot[id], sparse[id]
+				if old == nil {
+					sparse[id], hotfixed[id] = r, true
+					continue
+				}
+				// A changed row keeps the table's own text for what did not
+				// change, so that it still compares equal with other rows.
+				merged := make(row, len(old))
+				for column, value := range old {
+					merged[column] = value
+				}
+				for column, value := range r {
+					was, ok := old[column]
+					if !ok || was == value {
+						continue
+					}
+					if floats[column] {
+						a, _ := strconv.ParseFloat(was, 32)
+						b, _ := strconv.ParseFloat(value, 32)
+						if math.Abs(a-b) <= 1e-4*math.Max(1, math.Abs(b)) {
+							continue
+						}
+					}
+					merged[column] = value
+					changed[id] = append(changed[id], fmt.Sprintf("%s from %q to %q", column, was, value))
+				}
+				sparse[id] = merged
+			}
+		}
 	}
 	base := map[int]row{}
 	for _, r := range itemRows {
@@ -601,9 +672,6 @@ func run(out string, report bool) error {
 		}
 		all = append(all, found...)
 	}
-
-	var warnings []string
-	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
 
 	items := map[int]*item{}
 	missing := map[int]bool{}  // items with no row in the client table: facts from Wowhead
@@ -762,6 +830,38 @@ func run(out string, report bool) error {
 			}
 		}
 	}
+	// Gear that needs standing with a battleground's faction and has a gold
+	// price is sold by that battleground's supply officer. The rule is kept
+	// to rare and epic gear: the table also holds a few common items of these
+	// factions that no vendor sells.
+	factionBG := map[int]string{}
+	for bg, factions := range bgFactions {
+		for _, faction := range factions {
+			factionBG[faction] = bg
+		}
+	}
+	for _, id := range sortedInts(sparse) {
+		r := sparse[id]
+		bg := factionBG[r.num("MinFactionID")]
+		quality := r.num("OverallQualityID")
+		if bg == "" || r.num("BuyPrice") <= 0 || r.num("InventoryType") <= 0 || (quality != 3 && quality != 4) {
+			continue
+		}
+		if err := addListed(id, "rep", bg, "item table, by the faction it needs"); err != nil {
+			return err
+		}
+	}
+	// Battleground items that come in a form for each side (twinSides).
+	factionNames, err := clientFactionNames(build)
+	if err != nil {
+		return err
+	}
+	twins := twinSides(sparse, stock, factionNames)
+	for _, id := range sortedInts(twins) {
+		if err := addListed(id, "rep", twins[id].BG, "item table, by its other side's twin"); err != nil {
+			return err
+		}
+	}
 
 	attSeen := map[int]bool{}   // items AllTheThings lists
 	attGroup := map[int]*seen{} // Premier armor: where AllTheThings puts the item in its class section
@@ -897,7 +997,7 @@ func run(out string, report bool) error {
 	for i, v := range pvpVendors {
 		listed[v.ID] = i
 	}
-	where := tableSides(items, factionSide, stock, sets, setNames, words)
+	where := tableSides(items, factionSide, stock, sets, setNames, words, twins)
 	for _, clash := range where.Clashes {
 		warn("the client tables disagree on a side: %s; the first is used", clash)
 	}
@@ -933,6 +1033,8 @@ func run(out string, report bool) error {
 			fromTables := ""
 			if listedBy[id] != "" {
 				fromTables = it.BG
+			} else if twin, ok := twins[id]; ok {
+				fromTables = twin.BG
 			} else if it.NeedFaction != 0 {
 				for _, bg := range sortedKeys(bgFactions) {
 					if bgFactions[bg]["H"] == it.NeedFaction || bgFactions[bg]["A"] == it.NeedFaction {
@@ -1126,60 +1228,88 @@ func run(out string, report bool) error {
 		}
 	}
 
-	// AllTheThings has the honor vendor prices for one side only. The price of
-	// a piece depends on its slot (and for weapons on its kind), not on side
-	// or class, so the other side's pieces take the price of their counterpart.
-	// A key whose known prices disagree is not used.
-	fine := map[string]string{}   // item class, subclass, slot, quality -> cost key
-	coarse := map[string]string{} // item class, slot, quality -> cost key
-	costs := map[string]*cost{}
-	note := func(table map[string]string, key string, c *cost) {
-		if old, ok := table[key]; ok && old != c.key() {
-			table[key] = "?"
-			return
+	// Honor and mark prices: the rule of rules.go, by quality, item level and
+	// slot. The client's item table marks what is bought for honor, and its
+	// cost table has every price as a row, but nothing ties an item to its
+	// row. AllTheThings records the price of one side's items: it is compared
+	// item by item, and used where the rule has no price.
+	unlisted := map[string]bool{} // rule prices that are no row of the cost table
+	priceOf := func(it *item) *cost {
+		c := &cost{}
+		if it.Source == "seal" {
+			c.Honor = sealPrices[it.Slot]
 		}
-		table[key] = c.key()
+		for _, p := range honorPrices {
+			if it.Source == "honor" && p.Quality == it.Quality && p.ItemLvl == it.ItemLvl && slices.Contains(p.Invs, it.Inv) {
+				c.Honor = p.Honor
+				if p.Marks != 0 {
+					c.Marks = map[string]int{p.BG: p.Marks}
+				}
+				break
+			}
+		}
+		switch {
+		case c.empty():
+			return nil
+		case !clientCosts[c.key()]:
+			unlisted[c.key()] = true
+			return nil
+		}
+		return c
 	}
-	keys := func(it *item) (string, string) {
-		b := base[it.ID]
-		c := fmt.Sprintf("%d/%d/%d", b.num("ClassID"), it.Inv, it.Quality)
-		return fmt.Sprintf("%s/%d", c, b.num("SubclassID")), c
-	}
+	priceByRule, priceByATT := 0, 0
 	for _, id := range sortedItems(items) {
 		it := items[id]
-		if it.Source != "honor" || (it.Honor == 0 && len(it.Marks) == 0) {
+		if it.Source != "honor" && it.Source != "seal" {
 			continue
 		}
-		c := &cost{Honor: it.Honor, Marks: it.Marks}
-		costs[c.key()] = c
-		f, k := keys(it)
-		note(fine, f, c)
-		note(coarse, k, c)
+		if s := groupOf[id]; s != nil && s.Grade == "epic" {
+			continue // an epic piece costs its rare piece and a seal
+		}
+		recorded := &cost{Honor: it.Honor, Marks: it.Marks}
+		_, known := sparse[id]["Flags_0"]
+		forHonor := sparse[id].num("Flags_0")&honorSold != 0
+		rule := priceOf(it)
+		switch {
+		case known && !forHonor:
+			if !recorded.empty() {
+				warn("item %d %q: AllTheThings records the price %s, the client's item table does not mark it as bought for honor; AllTheThings' price is kept",
+					id, it.Name, recorded.key())
+				priceByATT++
+			}
+		case rule != nil:
+			if !recorded.empty() && recorded.key() != rule.key() {
+				warn("item %d %q: by the price rule of rules.go it costs %s, AllTheThings records %s; the rule is used", id, it.Name, rule.key(), recorded.key())
+			}
+			it.Mirrored = recorded.empty()
+			it.Honor, it.Marks = rule.Honor, rule.Marks
+			priceByRule++
+		case !recorded.empty():
+			if known {
+				warn("item %d %q (quality %d, item level %d, slot %d): no price rule of rules.go fits it; AllTheThings' price %s is used",
+					id, it.Name, it.Quality, it.ItemLvl, it.Inv, recorded.key())
+			}
+			priceByATT++
+		case known:
+			warn("item %d %q (quality %d, item level %d, slot %d) is bought for honor by the client's item table, but no price rule of rules.go fits it and AllTheThings records none",
+				id, it.Name, it.Quality, it.ItemLvl, it.Inv)
+		}
 	}
-	for _, id := range sortedItems(items) {
-		it := items[id]
-		if it.Source != "honor" || it.Honor != 0 || len(it.Marks) != 0 || it.Quality != 3 && groupOf[id] != nil {
-			continue
-		}
-		if it.Inv == 0 {
-			continue // a mount or a battle standard: bought with gold alone
-		}
-		f, k := keys(it)
-		found := fine[f]
-		if found == "" || found == "?" {
-			found = coarse[k]
-		}
-		if c := costs[found]; c != nil {
-			it.Honor, it.Marks, it.Mirrored = c.Honor, c.Marks, true
-		}
+	for _, key := range sortedKeys(unlisted) {
+		warn("the price %s of rules.go is not a row of the client's cost table; it is not used", key)
 	}
 
 	// Epic Premier armor: the rare piece of the same set and slot, plus the
 	// slot's seal. The rank is the seal's.
 	rareOf := map[string]int{}
-	for id, s := range groupOf {
-		if s.Grade == "rare" {
-			rareOf[s.Group+"/"+strconv.Itoa(items[id].Inv)] = id
+	for _, id := range sortedInts(groupOf) {
+		if s := groupOf[id]; s.Grade == "rare" {
+			key := s.Group + "/" + strconv.Itoa(items[id].Inv)
+			if other := rareOf[key]; other != 0 {
+				warn("rare pieces %d %q and %d %q are of the same set and slot; the first is the one its epic piece upgrades", other, items[other].Name, id, items[id].Name)
+				continue
+			}
+			rareOf[key] = id
 		}
 	}
 	for _, id := range sortedItems(items) {
@@ -1231,6 +1361,17 @@ func run(out string, report bool) error {
 		}
 		if !attSeen[id] {
 			completed++
+		}
+	}
+	// What the client tables list and AllTheThings does not, and what a
+	// hotfix changes in an item of the data.
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if by := listedBy[id]; by != "" && !attSeen[id] {
+			warn("item %d %q is listed by the client's %s; AllTheThings does not list it", id, it.Name, by)
+		}
+		for _, change := range changed[id] {
+			warn("item %d %q: a hotfix changes %s; the hotfix is used", id, it.Name, change)
 		}
 	}
 
@@ -1354,7 +1495,15 @@ func run(out string, report bool) error {
 			fmt.Printf("  %-8s %4d items, %4d with a price or source\n", source, counts[source], priced[source])
 		}
 		sort.Strings(warnings)
-		fmt.Printf("%d items are not in the client table (facts from Wowhead)\n", len(missing))
+		fromHotfix := 0
+		for id := range items {
+			if hotfixed[id] {
+				fromHotfix++
+			}
+		}
+		fmt.Printf("%d hotfix rows of the item table read (%d items left out as unsure); %d items of the data have their facts from one\n", hotfixRead, hotfixUnsure, fromHotfix)
+		fmt.Printf("%d items are in neither (facts from Wowhead)\n", len(missing))
+		fmt.Printf("%d honor prices are by the price rule of rules.go; %d from AllTheThings alone\n", priceByRule, priceByATT)
 		fromTables, fromATT := 0, 0
 		for id, it := range items {
 			switch it.Source {
@@ -1400,7 +1549,7 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	usedVendors, usedQuests map[int]bool) string {
 	var b strings.Builder
 	b.WriteString("-- GENERATED by tools/builddata. Do not edit by hand: run the generator instead.\n")
-	b.WriteString("-- Honor and mark costs, battleground quests, and the items no client table lists:\n")
+	b.WriteString("-- Battleground quests, the items no client table lists, and the check of the rest:\n")
 	b.WriteString("--   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,\n")
 	b.WriteString("--   Copyright (c) AllTheThings WoW Addon.\n")
 	b.WriteString("-- Item facts, gold prices, required standings, PvP ranks, the Premier sets and which\n")
@@ -1408,9 +1557,11 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("--   the WoW Forever client tables, build " + build + ", read through wago.tools.\n")
 	b.WriteString("-- Which items a vendor sells, to which side and for which battleground: the client\n")
 	b.WriteString("--   tables where they say it, AllTheThings where they do not.\n")
-	b.WriteString("-- The facts of items the client's item table has no row for:\n")
-	b.WriteString("--   Wowhead's WoW Forever database (https://www.wowhead.com/forever).\n")
-	b.WriteString("-- Rewards no source lists in a readable place: tools/builddata/rules.go.\n")
+	b.WriteString("-- The facts of items the client's item table has no row for: the client's hotfix\n")
+	b.WriteString("--   rows, from the DBCache file Raidbots collects (https://www.raidbots.com/developers),\n")
+	b.WriteString("--   and Wowhead's WoW Forever database (https://www.wowhead.com/forever) for the rest.\n")
+	b.WriteString("-- Honor and mark costs, by quality, item level and slot, and the rewards no source\n")
+	b.WriteString("--   lists in a readable place: tools/builddata/rules.go.\n")
 	b.WriteString("--\n")
 	b.WriteString("-- items[id]: name, q quality, ilvl, lvl required level, inv inventory type\n")
 	b.WriteString("--   (0: not worn, such as a mount or a battle standard),\n")
@@ -1423,7 +1574,7 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("--   chest (found in the item `chest`, the bag of the Gurubashi Arena's treasure chest),\n")
 	b.WriteString("--   bg battleground, honor, marks, gold (copper), rank PvP rank needed,\n")
 	b.WriteString("--   faction + standing (5 Friendly, 6 Honored, 7 Revered, 8 Exalted),\n")
-	b.WriteString("--   mirrored: price taken from the other side's counterpart,\n")
+	b.WriteString("--   mirrored: AllTheThings records the price for the other side's counterpart only,\n")
 	b.WriteString("--   unchecked: price not found in the client's cost table.\n")
 	b.WriteString("WarkitData = {\n")
 	b.WriteString("  build = " + quote(build) + ",\n")

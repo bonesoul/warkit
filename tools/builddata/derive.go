@@ -1,6 +1,10 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // Which vendor sells an item, and to which side, as far as the client tables
 // say. The tables hold no vendor price list, but four things in them bear on
@@ -20,8 +24,9 @@ type tableFacts struct {
 
 // tableSides works out side and vendor for the honor and battleground vendor
 // items of the data. factionSide is clientFactionSides, stock is clientStock,
-// sets is clientSets with setNames the name of each, words is clientSideWords.
-func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]map[int]bool, sets [][]int, setNames []string, words *sideWords) *tableFacts {
+// sets is clientSets with setNames the name of each, words is clientSideWords,
+// twins is twinSides.
+func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]map[int]bool, sets [][]int, setNames []string, words *sideWords, twins map[int]bgSide) *tableFacts {
 	out := &tableFacts{Side: map[int]string{}, How: map[int]string{}, Vendors: map[int][]int{}}
 	wanted := func(id int) bool {
 		it := items[id]
@@ -170,6 +175,17 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 		}
 	}
 
+	// 6. An item whose only difference from another is its name, the two named
+	// after opposite sides of one battleground (twinSides).
+	for _, id := range sortedItems(items) {
+		if _, done := out.Side[id]; done || !wanted(id) {
+			continue
+		}
+		if twin, ok := twins[id]; ok {
+			set(id, twin.Side, "twin")
+		}
+	}
+
 	// The vendor an item names: a listed vendor that sells it, or failing that
 	// the supply officer of the faction it needs standing with.
 	for _, id := range sortedItems(items) {
@@ -193,6 +209,129 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 		}
 		if len(found) > 0 {
 			out.Vendors[id] = found
+		}
+	}
+	return out
+}
+
+// bgSide is a battleground and one of its sides.
+type bgSide struct{ BG, Side string }
+
+// twinSides finds the battleground items that come in two forms, one for each
+// side: two rows of the client's item table that agree in every column but
+// the id and the name, such as "Legionnaire's Band" and "Protector's Band".
+// The tables do not say which is whose, but the names do: a battleground's
+// supply officers sell items whose names open with the same few words
+// ("Legionnaire's", "Sentinel's", "Frostwolf"), and a battleground's
+// reputation factions are named after their side ("Warsong Outriders").
+//
+// A word counts for a battleground and side when it opens the names of at
+// least minSameSide items the vendor tables list at that side's supply
+// officer there and of none listed elsewhere, or when it opens the name of
+// that side's faction and of no other's. Each twin is asked for its first
+// such word among those its partner lacks. The pair is accepted only when
+// the two answers are the same battleground and opposite sides: a pair sold
+// to both sides alike, such as two runes, gives no answer.
+func twinSides(sparse map[int]row, stock map[int]map[int]bool, factionNames map[int]string) map[int]bgSide {
+	first := func(name string) string {
+		word, _, _ := strings.Cut(strings.TrimSpace(name), " ")
+		return word
+	}
+	// The words that stand for one battleground and side.
+	opens := map[string]map[bgSide]map[int]bool{} // word -> where -> the items it opens
+	for _, v := range pvpVendors {
+		if v.Kind != "bg" || v.Side == "" {
+			continue
+		}
+		for id := range stock[v.ID] {
+			r, ok := sparse[id]
+			if !ok {
+				continue
+			}
+			word, at := first(r["Display_lang"]), bgSide{v.BG, v.Side}
+			if opens[word] == nil {
+				opens[word] = map[bgSide]map[int]bool{}
+			}
+			if opens[word][at] == nil {
+				opens[word][at] = map[int]bool{}
+			}
+			opens[word][at][id] = true
+		}
+	}
+	stands := map[string]bgSide{}
+	for word, places := range opens {
+		if len(places) != 1 {
+			continue
+		}
+		for at, ids := range places {
+			if len(ids) >= minSameSide {
+				stands[word] = at
+			}
+		}
+	}
+	named := map[string][]bgSide{}
+	for _, bg := range sortedKeys(bgFactions) {
+		for _, side := range []string{"H", "A"} {
+			if word := first(factionNames[bgFactions[bg][side]]); word != "" {
+				named[word] = append(named[word], bgSide{bg, side})
+			}
+		}
+	}
+	for word, places := range named {
+		_, taken := stands[word]
+		for at := range opens[word] {
+			taken = taken || at != places[0] // the vendors' stock says otherwise
+		}
+		if !taken && len(places) == 1 {
+			stands[word] = places[0]
+		}
+	}
+
+	// The twins: rows alike in every column but the id and the name.
+	var columns []string
+	for _, id := range sortedInts(sparse) {
+		columns = sortedKeys(sparse[id])
+		break
+	}
+	columns = slices.DeleteFunc(columns, func(c string) bool { return c == "ID" || c == "Display_lang" })
+	alike := map[string][]int{}
+	for _, id := range sortedInts(sparse) {
+		r := sparse[id]
+		if r.num("BuyPrice") <= 0 {
+			continue
+		}
+		var key strings.Builder
+		for _, c := range columns {
+			key.WriteString(r[c])
+			key.WriteByte(0)
+		}
+		alike[key.String()] = append(alike[key.String()], id)
+	}
+	answer := func(own, other string) (bgSide, bool) {
+		theirs := strings.Fields(other)
+		for _, word := range strings.Fields(own) {
+			if slices.Contains(theirs, word) {
+				continue
+			}
+			if at, ok := stands[word]; ok {
+				return at, true
+			}
+		}
+		return bgSide{}, false
+	}
+	out := map[int]bgSide{}
+	for _, ids := range alike {
+		if len(ids) != 2 {
+			continue
+		}
+		a, b := sparse[ids[0]]["Display_lang"], sparse[ids[1]]["Display_lang"]
+		if a == b {
+			continue
+		}
+		one, ok1 := answer(a, b)
+		two, ok2 := answer(b, a)
+		if ok1 && ok2 && one.BG == two.BG && one.Side != two.Side {
+			out[ids[0]], out[ids[1]] = one, two
 		}
 	}
 	return out

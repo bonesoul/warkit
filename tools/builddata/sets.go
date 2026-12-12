@@ -155,9 +155,15 @@ func premierPairs(sets [][]int, setNames []string, words *sideWords, sparse map[
 	return pairs, every, notes
 }
 
+// The inventory types of the pieces a Premier set does not hold.
+const (
+	invWaist = 6
+	invWrist = 9
+)
+
 // loosePieces finds, in the client's item table, the pieces of the pairs that
-// are not members of their sets (wrist and waist): armor for the pair's
-// classes whose name carries the words every pair shares and the pair's own
+// are not members of their sets (wrist and waist): armor of those two slots
+// for the pair's classes whose name carries the words every pair shares and the pair's own
 // word. A rare piece is one the halls sell; an epic piece carries a rank title
 // of the pair's side. base is the client's Item table.
 func loosePieces(pairs []*premierPair, every []string, words *sideWords, sparse, base map[int]row, hall map[int]bool) map[int]*seen {
@@ -174,8 +180,9 @@ func loosePieces(pairs []*premierPair, every []string, words *sideWords, sparse,
 	out := map[int]*seen{}
 	for _, id := range sortedInts(sparse) {
 		r := sparse[id]
-		quality := r.num("OverallQualityID")
-		if member[id] || base[id].num("ClassID") != 4 || (quality != 3 && quality != 4) || r.num("AllowableClass") <= 0 {
+		quality, inv := r.num("OverallQualityID"), r.num("InventoryType")
+		if member[id] || base[id].num("ClassID") != 4 || (quality != 3 && quality != 4) || r.num("AllowableClass") <= 0 ||
+			(inv != invWaist && inv != invWrist) {
 			continue
 		}
 		name := words.strip(r["Display_lang"])
