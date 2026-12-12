@@ -89,6 +89,7 @@ Any other script can read the file too: it is plain, flat Lua.
     list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
     to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
     the world map. The list can be rows or a grid of icons, its parts fold, and a slider zooms the tree out.
+    The rewards can also be shown as a plain list, one row each with its next step.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks

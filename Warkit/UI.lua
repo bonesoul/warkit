@@ -1426,7 +1426,7 @@ local function buildAllPage(page)
   for index = 1, MAX_PER_SLOT do
     local row = listRow(right, PANE_WIDTH, index)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
-    row.value:SetWidth(72)               -- room for "Quest done" and "Skipped"
+    oneLine(row.value, 84)               -- room for "Quest done" and "Skipped"
     row.level = label(row, "dim")
     row.level:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     row.level:SetJustifyH("RIGHT")
@@ -1720,7 +1720,7 @@ local function buildRankPage(page)
     if row then return row end
     row = listRow(itemContent, PANE_WIDTH, index)
     row:SetPoint("TOPLEFT", itemContent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
-    row.value:SetWidth(64)
+    oneLine(row.value, 84)
     row.slot = label(row, "dim")
     row.slot:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     row.slot:SetJustifyH("RIGHT")
@@ -2075,8 +2075,9 @@ local function buildGuidePage(page)
 
   _, y = headerAt(left, y, "Picking a Reward")
   paragraph(left, y + 2, "On the Paths tab, pick a slot, a battleground or a rank to see the steps to each of its rewards; "
-    .. "the white frame is the step to take now. Right-click a reward you are not interested in, and click a vendor "
-    .. "to pin it on the map. On the All Gear tab, click a reward to see its price and what you still need.")
+    .. "the white frame is the step to take now. The buttons under the title switch between the tree and a list. "
+    .. "Right-click a reward you are not interested in, and click a vendor to pin it on the map. "
+    .. "On the All Gear tab, click a reward to see its price and what you still need.")
 
   _, y = headerAt(right, 0, "Where Rewards Come From")
   for index, spec in ipairs({
@@ -2533,6 +2534,14 @@ do
     TRUNK = { 0.55, 0.45, 0.25 },
     STATES = {
       done = { 0.3, 0.78, 0.3 }, part = { 0.95, 0.6, 0.1 }, open = { 0.3, 0.6, 1 }, todo = { 0.42, 0.42, 0.42 },
+    },
+    -- The drawings on the view buttons, as { x, y, wide, high } rectangles:
+    -- rows with a dot, four squares, a small tree, and plain rows.
+    SHAPES = {
+      list = { { 6, 4, 2, 2 }, { 10, 4, 10, 2 }, { 6, 9, 2, 2 }, { 10, 9, 10, 2 }, { 6, 14, 2, 2 }, { 10, 14, 10, 2 } },
+      grid = { { 7, 4, 5, 5 }, { 14, 4, 5, 5 }, { 7, 11, 5, 5 }, { 14, 11, 5, 5 } },
+      tree = { { 10, 3, 6, 4 }, { 12, 7, 2, 2 }, { 6, 9, 14, 2 }, { 6, 11, 2, 2 }, { 18, 11, 2, 2 }, { 4, 13, 6, 4 }, { 16, 13, 6, 4 } },
+      rows = { { 5, 4, 16, 3 }, { 5, 9, 16, 3 }, { 5, 14, 16, 3 } },
     },
     VIEW_HEIGHT = 24,                  -- the strip with the two view buttons above the list
     PER_LINE = 5, CELL = 42, CELL_GAP = 5, CELL_HIGH = 58,
@@ -3032,61 +3041,56 @@ do
       end)
     end
 
-    -- The two views of the list, above it: rows with labels, or the icon grid.
-    -- Each button is a small drawing: three rows for the list, four squares
-    -- for the grid. The drawing and the frame of the view in use are gold.
-    local views = {}
-    local function markViews()
-      local icons = settings().pathsIcons == true
-      for _, button in ipairs(views) do
-        local on = button.icons == icons
-        for _, mark in ipairs(button.marks) do
-          if on then fill(mark, 1, 0.82, 0, 1) else fill(mark, 0.6, 0.56, 0.5, 1) end
-        end
-        for _, edge in ipairs(button.edges) do
-          if on then fill(edge, 1, 0.82, 0, 0.9) else fill(edge, EDGE[1], EDGE[2], EDGE[3], EDGE[4] or 1) end
-        end
-      end
-    end
-    for index, spec in ipairs({ { "List view", false, "Rows with names and statuses." }, { "Icon view", true, "A grid of icons; hover one for its name." } }) do
-      local button = CreateFrame("Button", nil, page)
+    -- A small button with a drawing on it, for picking a view. shapes is one
+    -- of K.SHAPES. viewLit colours it: gold for the view in use, else grey.
+    local function viewButton(parent, x, y, shapes, tip, more, onClick)
+      local button = CreateFrame("Button", nil, parent)
       button:SetSize(26, 20)
-      button:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * 30, 0)
+      button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
       local _, edges = box(button, 0.12, 0.09, 0.06, 0.9, EDGE)
       button.edges = edges
       local glow = button:CreateTexture(nil, "HIGHLIGHT")
       glow:SetAllPoints(button)
       fill(glow, 1, 0.82, 0, 0.1)
       button.marks = {}
-      local function mark(x, y, wide, high)
+      for _, shape in ipairs(shapes) do
         local texture = button:CreateTexture(nil, "ARTWORK")
-        texture:SetSize(wide, high)
-        texture:SetPoint("TOPLEFT", button, "TOPLEFT", x, -y)
+        texture:SetSize(shape[3], shape[4])
+        texture:SetPoint("TOPLEFT", button, "TOPLEFT", shape[1], -shape[2])
         button.marks[#button.marks + 1] = texture
       end
-      if spec[2] then
-        -- Four squares.
-        for row = 0, 1 do
-          for column = 0, 1 do mark(7 + column * 7, 4 + row * 7, 5, 5) end
-        end
-      else
-        -- Three rows: a dot and a line each.
-        for row = 0, 2 do
-          mark(6, 4 + row * 5, 2, 2)
-          mark(10, 4 + row * 5, 10, 2)
-        end
-      end
-      button.icons = spec[2]
-      button.tip, button.tipMore = spec[1], spec[3]
+      button.tip, button.tipMore = tip, more
       button:SetScript("OnEnter", showTip)
       button:SetScript("OnLeave", hideTip)
-      button:SetScript("OnClick", function()
-        settings().pathsIcons = spec[2] or nil
-        markViews()
-        arrange()
-      end)
-      views[index] = button
+      button:SetScript("OnClick", onClick)
+      return button
     end
+    local function viewLit(button, on)
+      for _, mark in ipairs(button.marks) do
+        if on then fill(mark, 1, 0.82, 0, 1) else fill(mark, 0.6, 0.56, 0.5, 1) end
+      end
+      for _, edge in ipairs(button.edges) do
+        if on then fill(edge, 1, 0.82, 0, 0.9) else fill(edge, EDGE[1], EDGE[2], EDGE[3], EDGE[4] or 1) end
+      end
+    end
+
+    -- The two views of the list, above it: rows with labels, or the icon grid.
+    local listButton, gridButton
+    local function markViews()
+      local icons = settings().pathsIcons == true
+      viewLit(listButton, not icons)
+      viewLit(gridButton, icons)
+    end
+    listButton = viewButton(page, 0, 0, K.SHAPES.list, "List view", "Rows with names and statuses.", function()
+      settings().pathsIcons = nil
+      markViews()
+      arrange()
+    end)
+    gridButton = viewButton(page, 30, 0, K.SHAPES.grid, "Icon view", "A grid of icons; hover one for its name.", function()
+      settings().pathsIcons = true
+      markViews()
+      arrange()
+    end)
     markViews()
     arrange()
 
@@ -3103,14 +3107,15 @@ do
     right:SetPoint("TOPLEFT", page, "TOPLEFT", K.LIST_WIDTH + 34, 0)
     local title = headerBar(right, width, "Paths")
     title:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
-    title.note:SetText("|cffffffffnext|r" .. DOT .. "|cff4dc74ddone|r" .. DOT .. "|cfff29919started|r" .. DOT
-      .. "|cff4d99ffquest|r" .. DOT .. "|cff9a9a9ato do|r")
+    local legend = "|cffffffffnext|r" .. DOT .. "|cff4dc74ddone|r" .. DOT .. "|cfff29919started|r" .. DOT
+      .. "|cff4d99ffquest|r" .. DOT .. "|cff9a9a9ato do|r"
 
-    -- Under the title: a sentence about what is shown, and the zoom.
+    -- Under the title: the two views of the rewards (a tree with the steps to
+    -- each, or a plain list), a sentence about what is shown, and the zoom.
     local story = label(right, "dim")
-    story:SetPoint("TOPLEFT", right, "TOPLEFT", 4, -HEADER_HEIGHT - 6)
+    story:SetPoint("TOPLEFT", right, "TOPLEFT", 66, -HEADER_HEIGHT - 6)
     story:SetJustifyH("LEFT")
-    oneLine(story, math.max(50, width - K.ZOOM_WIDTH - 110))
+    oneLine(story, math.max(50, width - K.ZOOM_WIDTH - 176))
 
     local scroll = scrollPane(right, "WarkitPathScroll" .. ui.suffix)
     scroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -HEADER_HEIGHT - K.STORY_HEIGHT - 8)
@@ -3128,9 +3133,18 @@ do
     canvas:SetScale(zoom)
     local remark = label(canvas, "dim")
     remark:SetJustifyH("LEFT")
+    -- The list is on a sheet of its own in the same scrolled frame.
+    local sheet = CreateFrame("Frame", nil, content)
+    sheet:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+    sheet:SetSize(width, 1)
+    sheet:Hide()
+    local sheetNote = label(sheet, "dim")
+    sheetNote:SetJustifyH("LEFT")
+    sheetNote:SetWidth(math.max(50, width - 16))
 
     local zoomText = label(right, "tiny", math.floor(zoom * 100 + 0.5) .. "%")
     zoomText:SetPoint("TOPRIGHT", right, "TOPRIGHT", -4, -HEADER_HEIGHT - 7)
+    local zoomParts = { zoomText }       -- shown with the tree only
     local madeSlider, slider = pcall(CreateFrame, "Slider", nil, right)
     if madeSlider and type(slider) == "table" then
       pcall(function()
@@ -3152,6 +3166,8 @@ do
         slider:SetValue(zoom)
         local caption = label(right, "tiny", "Zoom")
         caption:SetPoint("RIGHT", slider, "LEFT", -8, 0)
+        zoomParts[#zoomParts + 1] = slider
+        zoomParts[#zoomParts + 1] = caption
         slider.tip, slider.tipMore = "Zoom", "Drag to make the tree smaller, so more of it fits."
         slider:SetScript("OnEnter", showTip)
         slider:SetScript("OnLeave", hideTip)
@@ -3168,8 +3184,100 @@ do
       end)
     end
 
-    local lines, cards = {}, {}
+    local treeButton, rowsButton
+    local function markModes()
+      local listed = settings().pathsRows == true
+      viewLit(treeButton, not listed)
+      viewLit(rowsButton, listed)
+      for _, part in ipairs(zoomParts) do
+        if listed then part:Hide() else part:Show() end
+      end
+    end
+    treeButton = viewButton(right, 0, HEADER_HEIGHT + 3, K.SHAPES.tree, "Tree view", "Every reward with the steps to it.", function()
+      settings().pathsRows = nil
+      markModes()
+      pcall(scroll.SetVerticalScroll, scroll, 0)
+      pcall(refresh)
+    end)
+    rowsButton = viewButton(right, 30, HEADER_HEIGHT + 3, K.SHAPES.rows, "List view", "One row per reward, with its next step.", function()
+      settings().pathsRows = true
+      markModes()
+      pcall(scroll.SetVerticalScroll, scroll, 0)
+      pcall(refresh)
+    end)
+    markModes()
+
+    -- A click on a card of the tree or a row of the list.
+    local function press(self, button)
+      if button == "RightButton" then
+        -- Not interested in this reward, or interested again.
+        if self.skip and self.pickID then
+          local skips = paths.skips()
+          skips[self.pickID] = not skips[self.pickID] or nil
+          hideTip()
+          pcall(refresh)
+        end
+      elseif self.pin then
+        pcall(paths.pin, self.pin)
+      elseif self.pickID and findEntry(self.pickID) then
+        selectedID = self.pickID
+        selectTab("all")
+      elseif self.tab then
+        selectTab(self.tab)
+      end
+    end
+
+    local lines, cards, rows = {}, {}, {}
     local usedLines, usedCards = 0, 0
+    -- The list names each reward's next step when the pane is wide enough.
+    local stepWide = width >= 640 and math.min(400, math.floor(width * 0.36)) or 0
+
+    -- A row of the list: icon, name, the next step, the lead (item level or
+    -- slot) and the status, with the thin bar under them.
+    local function rowAt(index)
+      local row = rows[index]
+      if row then return row end
+      row = listRow(sheet, width, index)
+      row:SetPoint("TOPLEFT", sheet, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+      oneLine(row.value, 84)
+      row.lead = label(row, "dim")
+      row.lead:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
+      row.lead:SetJustifyH("RIGHT")
+      oneLine(row.lead, 120)
+      row.step = label(row, "dim")
+      row.step:SetPoint("RIGHT", row.lead, "LEFT", -12, 0)
+      row.step:SetJustifyH("LEFT")
+      oneLine(row.step, math.max(1, stepWide))
+      if stepWide == 0 then row.step:Hide() end
+      row.label:ClearAllPoints()
+      row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+      row.label:SetPoint("RIGHT", stepWide > 0 and row.step or row.lead, "LEFT", -8, 0)
+      pcall(row.RegisterForClicks, row, "LeftButtonUp", "RightButtonUp")
+      row:SetScript("OnClick", press)
+      rows[index] = row
+      return row
+    end
+
+    -- Fills a row from a card's spec. A reward's card has lead and status; the
+    -- card on top of a tree has neither, and its lower line goes after its name.
+    local function showRow(index, spec, stepText)
+      local row = rowAt(index)
+      row.icon:SetSize(spec.atlas and (ROW_HEIGHT - 9) or (ROW_HEIGHT - 6), ROW_HEIGHT - 6)
+      if not (spec.atlas and setAtlas(row.icon, spec.atlas)) then
+        row.icon:SetTexture(spec.icon or QUESTION_ICON)
+        pcall(row.icon.SetTexCoord, row.icon, 0, 1, 0, 1)
+      end
+      row.label:SetText(tostring(spec.title or "") .. (not spec.status and spec.sub and ("    " .. spec.sub) or ""))
+      row.lead:SetText(spec.lead or "")
+      row.value:SetText(spec.status or "")
+      row.step:SetText(stepText or "")
+      setBar(row.bar, spec.share, spec.share and (spec.shade or shade(spec.share)) or nil)
+      pcall(row.SetAlpha, row, spec.dim and 0.45 or 1)
+      row.itemID, row.itemLink, row.pickID, row.tab = spec.itemID, spec.itemLink, spec.pickID, spec.tab
+      row.tip, row.tipMore = spec.tip, spec.tipMore
+      row.pin, row.skip = spec.pin, spec.skip
+      row:Show()
+    end
 
     local function line(x, y, wide, high, colour)
       usedLines = usedLines + 1
@@ -3237,24 +3345,7 @@ do
         pcall(frame.RegisterForClicks, frame, "LeftButtonUp", "RightButtonUp")
         frame:SetScript("OnEnter", showTip)
         frame:SetScript("OnLeave", hideTip)
-        frame:SetScript("OnClick", function(self, button)
-          if button == "RightButton" then
-            -- Not interested in this reward, or interested again.
-            if self.skip and self.pickID then
-              local skips = paths.skips()
-              skips[self.pickID] = not skips[self.pickID] or nil
-              hideTip()
-              pcall(refresh)
-            end
-          elseif self.pin then
-            pcall(paths.pin, self.pin)
-          elseif self.pickID and findEntry(self.pickID) then
-            selectedID = self.pickID
-            selectTab("all")
-          elseif self.tab then
-            selectTab(self.tab)
-          end
-        end)
+        frame:SetScript("OnClick", press)
         cards[usedCards] = frame
       end
       local colour = K.STATES[spec.state] or K.TRUNK
@@ -3294,9 +3385,48 @@ do
     -- step to take now gets a white frame: the first one not done, or the last
     -- one (the vendor) when all are. empty is said under the root when there
     -- are no columns, note under the tree, tale in the line under the title.
+    -- The place in a column's steps of the step to take now, or nil.
+    local function nextOf(column)
+      if column.finished then return nil end
+      for place, step in ipairs(column.steps) do
+        if step.state ~= "done" then return place end
+      end
+      return #column.steps > 0 and #column.steps or nil
+    end
+
+    -- The list view of what draw gets: a row for the card on top, then one
+    -- per column, each with its next step.
+    local function drawRows(root, columns, empty, note)
+      showRow(1, root)
+      local used = 1
+      for _, column in ipairs(columns) do
+        used = used + 1
+        local step = column.steps[nextOf(column) or 0]
+        showRow(used, column.card, step and ("Next:  |cfff2ede6" .. tostring(step.title) .. "|r"
+          .. (step.sub and step.sub ~= "" and ("   " .. step.sub) or "")) or "")
+      end
+      for index = used + 1, #rows do rows[index]:Hide() end
+      if #columns == 0 then note = empty end
+      sheetNote:ClearAllPoints()
+      sheetNote:SetPoint("TOPLEFT", sheet, "TOPLEFT", 8, -used * ROW_HEIGHT - 8)
+      sheetNote:SetText(note or "")
+      sheet:SetSize(width, used * ROW_HEIGHT + 52)
+      content:SetSize(width, used * ROW_HEIGHT + 52)
+    end
+
     local function draw(root, columns, empty, note, tale)
-      usedLines, usedCards = 0, 0
       story:SetText(tale or "")
+      if settings().pathsRows == true then
+        canvas:Hide()
+        sheet:Show()
+        title.note:SetText(#columns .. (#columns == 1 and " reward" or " rewards"))
+        drawRows(root, columns, empty, note)
+        return
+      end
+      sheet:Hide()
+      canvas:Show()
+      title.note:SetText(legend)
+      usedLines, usedCards = 0, 0
       local count = #columns
       local room = width / zoom - K.SIDE
       local perRow = math.max(1, math.floor((room + K.GAP) / (K.MIN_CARD + K.GAP)))
@@ -3332,13 +3462,7 @@ do
             local bottom = rail + K.THICK + K.STEM
             card(x, bottom, wide, K.REWARD_HEIGHT, column.card)
             bottom = bottom + K.REWARD_HEIGHT
-            local now
-            if not column.finished then
-              for place, step in ipairs(column.steps) do
-                if not now and step.state ~= "done" then now = place end
-              end
-              now = now or #column.steps
-            end
+            local now = nextOf(column)
             for place, step in ipairs(column.steps) do
               step.next = place == now
               line(centre, bottom, K.THICK, K.STEM, step.next and K.NEXT or K.STATES[step.state] or K.TRUNK)
@@ -3400,7 +3524,7 @@ do
         card = {
           title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
           share = part, shade = colour, dim = a.skipped and not had, skip = not had,
-          sub = "|cffa89c88" .. lead .. "|r  " .. status,
+          sub = "|cffa89c88" .. lead .. "|r  " .. status, lead = lead, status = status,
           tipMore = not had and (a.skipped and "Right-click: interested again." or "Click: open it on the All Gear tab. Right-click: not interested.")
             or nil,
         },
@@ -3522,7 +3646,8 @@ do
             card = {
               title = "|cfff2ede6" .. reward.text .. "|r", rows = 2, itemID = reward.itemID,
               icon = reward.icon or (reward.itemID and itemIcon(reward.itemID)) or QUESTION_ICON,
-              sub = sub("Rank reward"), state = have and have >= rank and "done" or "todo", share = rankShare(rank, state),
+              sub = sub("Rank reward"), lead = "Rank reward", status = "",
+              state = have and have >= rank and "done" or "todo", share = rankShare(rank, state),
               tip = reward.text, tipMore = "The game lists this for reaching rank " .. rank .. ".",
             },
             steps = {}, finished = true,

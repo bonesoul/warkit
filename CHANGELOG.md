@@ -25,6 +25,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 - Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and
   which one is closest, and a zoom slider that shrinks the tree down to half its size so more of it fits.
 - Honor and marks on the Paths cards read as "5,206 / 11,650 Honor" with what is still to go under it.
+- The rewards on the Paths tab can be shown as a list instead of a tree (the two small buttons under the
+  title): one row per reward with its item level or slot, its status, a progress bar and the step to take next.
 - The Paths list has the four battlegrounds too: pick one to see the gear its vendor sells and its quests give
   that your character can use, each with its steps. On top is your standing with the battleground's faction.
   A vendor sells the same piece for several level ranges; only the best one you can use is shown.
