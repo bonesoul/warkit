@@ -589,6 +589,7 @@ type item struct {
 	Quest    int
 	Quests   []int // every quest that rewards it (one per side, usually)
 	Chest    int   // chest: the item it is found in
+	Arena    bool  // a reward of the Gurubashi Arena: its chest's, or its quest's
 	From     int   // upgrade: the rare piece
 	Seal     int   // upgrade: the seal
 	Slot     int   // seal: inventory type it upgrades
@@ -1022,12 +1023,12 @@ func run(out string, report bool) error {
 		}
 		switch {
 		case s.Object != 0:
-			it.Source = "chest"
+			it.Source, it.Arena = "chest", true
 			if !slices.Contains(foundIn[s.Object], s.ID) {
 				foundIn[s.Object] = append(foundIn[s.Object], s.ID)
 			}
 		case s.Zone && s.Quest != 0 && it.Source == "":
-			it.Source, it.Quest = "quest", s.Quest
+			it.Source, it.Quest, it.Arena = "quest", s.Quest, true
 			it.Quests = []int{s.Quest}
 		case s.Zone:
 		case s.File == "":
@@ -2130,6 +2131,7 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("--   npcs and factions { H = , A = }: sold to both sides, the vendor and the faction of each\n")
 	b.WriteString("--   (in place of npc and faction),\n")
 	b.WriteString("--   chest (found in the item `chest`, the bag of the Gurubashi Arena's treasure chest),\n")
+	b.WriteString("--   arena: a reward of the Gurubashi Arena, from its chest or from its quest,\n")
 	b.WriteString("--   bg battleground, honor, marks, gold (copper), rank PvP rank needed,\n")
 	b.WriteString("--   faction + standing (5 Friendly, 6 Honored, 7 Revered, 8 Exalted),\n")
 	b.WriteString("--   mirrored: AllTheThings records the price for the other side's counterpart only,\n")
@@ -2167,6 +2169,9 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 		}
 		if it.Chest != 0 {
 			add("chest = %d", it.Chest)
+		}
+		if it.Arena {
+			add("arena = true")
 		}
 		if it.From != 0 {
 			add("from = %d", it.From)
