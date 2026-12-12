@@ -146,8 +146,10 @@ jobs:
             '{displayName: $name, changelog: $log, changelogType: "markdown", releaseType: "release", gameVersions: [$gv]}')"
 
           # The response body is printed either way: on a refusal it says why.
+          # --form-string sends the metadata as it is: -F would cut it at a ";"
+          # of the changelog.
           code="$(curl -sS -o cf-response.txt -w '%{http_code}' -H "X-Api-Token: $CF_API_TOKEN" \
-            -F "metadata=$metadata" \
+            --form-string "metadata=$metadata" \
             -F "file=@$ZIP" \
             "https://wow.curseforge.com/api/projects/$PROJECT_ID/upload-file")"
           head -c 2000 cf-response.txt; echo
