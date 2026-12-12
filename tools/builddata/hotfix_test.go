@@ -58,13 +58,16 @@ func TestHotfixRows(t *testing.T) {
 		testRecord(itemSparseHash, 2, hotfixValid, other), // two different rows
 		testRecord(itemSparseHash, 3, hotfixValid, helm),
 		testRecord(itemSparseHash, 3, 3, nil), // and a record that is not valid
+		testRecord(itemSparseHash, 4, 3, nil), // no valid record at all
+		testRecord(itemSparseHash, 5, hotfixRemoved, nil),
 	)
-	rows, unsure, err := hotfixRows(body, 71346)
+	rows, skipped, err := hotfixRows(body, 71346)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || unsure != 2 {
-		t.Fatalf("got %d rows and %d unsure items, want 1 and 2", len(rows), unsure)
+	if len(rows) != 1 || skipped.Conflict != 1 || skipped.Mixed != 1 || skipped.NoRow != 2 || skipped.total() != 4 ||
+		len(skipped.Removed) != 1 || skipped.Removed[0] != 5 {
+		t.Fatalf("got %d rows, skipped %+v", len(rows), *skipped)
 	}
 	r := rows[1]
 	for column, want := range map[string]string{

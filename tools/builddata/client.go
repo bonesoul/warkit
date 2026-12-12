@@ -84,6 +84,97 @@ func clientStock(build string) (map[int]map[int]bool, error) {
 	return stock, nil
 }
 
+// clientSourced returns the items the appearance collection names any source
+// for (a vendor, a quest, an encounter).
+func clientSourced(build string) (map[int]bool, error) {
+	infos, err := table(build, "CollectableSourceInfo")
+	if err != nil {
+		return nil, err
+	}
+	looks, err := table(build, "ItemModifiedAppearance")
+	if err != nil {
+		return nil, err
+	}
+	itemOf := map[int]int{} // appearance -> item
+	for _, r := range looks {
+		itemOf[r.num("ID")] = r.num("ItemID")
+	}
+	out := map[int]bool{}
+	for _, r := range infos {
+		if id := itemOf[r.num("ItemModifiedAppearanceID")]; id != 0 {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+// clientSpellAreas returns the battleground an item's spell is tied to: the
+// spell an item casts when used (ItemXItemEffect, ItemEffect) can require an
+// area (SpellCastingRequirements, AreaGroupMember), and a few such areas are
+// a battleground (bgAreas). An item is in the result only when every area
+// requirement of its spells is one single battleground: a spell allowed in a
+// list of areas says nothing, even when the battlegrounds are among them.
+func clientSpellAreas(build string) (map[int]string, error) {
+	uses, err := table(build, "ItemXItemEffect")
+	if err != nil {
+		return nil, err
+	}
+	effects, err := table(build, "ItemEffect")
+	if err != nil {
+		return nil, err
+	}
+	needs, err := table(build, "SpellCastingRequirements")
+	if err != nil {
+		return nil, err
+	}
+	members, err := table(build, "AreaGroupMember")
+	if err != nil {
+		return nil, err
+	}
+	areas := map[int][]int{} // area group -> its areas
+	for _, r := range members {
+		areas[r.num("AreaGroupID")] = append(areas[r.num("AreaGroupID")], r.num("AreaID"))
+	}
+	groupOf := map[int]int{} // spell -> the area group it requires
+	for _, r := range needs {
+		if group := r.num("RequiredAreasID"); group != 0 {
+			groupOf[r.num("SpellID")] = group
+		}
+	}
+	spellOf := map[int]int{} // item effect -> spell
+	for _, r := range effects {
+		spellOf[r.num("ID")] = r.num("SpellID")
+	}
+	found := map[int]map[string]bool{} // item -> what its spells' areas say
+	for _, r := range uses {
+		group := groupOf[spellOf[r.num("ItemEffectID")]]
+		if group == 0 {
+			continue
+		}
+		bg := ""
+		if list := areas[group]; len(list) == 1 {
+			bg = bgAreas[list[0]]
+		}
+		id := r.num("ItemID")
+		if found[id] == nil {
+			found[id] = map[string]bool{}
+		}
+		found[id][bg] = true
+	}
+	out := map[int]string{}
+	for id, said := range found {
+		if len(said) != 1 {
+			continue
+		}
+		for bg := range said {
+			if bg != "" {
+				out[id] = bg
+			}
+		}
+	}
+	return out, nil
+}
+
 // rankTable is the PvP rank each kind of reward needs, from the client's
 // RenownRewards table.
 type rankTable struct {
