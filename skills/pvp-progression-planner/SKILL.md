@@ -1,11 +1,11 @@
 ---
 name: PvP progression planner
-description: Use when the user asks what PvP gear they can buy, how close they are to the next PvP item, where to farm honor/marks/reputation, or to build or update their PvP gearing page from the PvPProgressionExporter addon. Manual, on request.
+description: Use when the user asks what PvP gear they can buy, how close they are to the next PvP item, where to farm honor/marks/reputation, or to build or update their PvP gearing page from the Warkit addon. Manual, on request.
 ---
 
-# PvP progression planner (PvPProgressionExporter)
+# PvP progression planner (Warkit)
 
-Turns the **PvPProgressionExporter** addon's saved data into a PvP gearing Page: what the character can buy now, every PvP item they could work toward, what each one still needs, and where to farm it fastest.
+Turns the **Warkit** addon's saved data into a PvP gearing Page: what the character can buy now, every PvP item they could work toward, what each one still needs, and where to farm it fastest.
 
 ## 0. Before the first run
 Ask the user only for what you can't find yourself:
@@ -14,7 +14,7 @@ Ask the user only for what you can't find yourself:
 Remember the character, the file path and the Page URL for later runs. Update the same Page each time; never make a second one.
 
 ## 1. Get the data
-The addon writes `WTF\Account\<ACCOUNT>\SavedVariables\PvPProgressionExporter.lua` inside the WoW folder (macOS: `WTF/Account/<ACCOUNT>/SavedVariables/`). It only refreshes on `/reload` or logout, so if the timestamp is old, ask the user to `/reload` and wait.
+The addon writes `WTF\Account\<ACCOUNT>\SavedVariables\Warkit.lua` inside the WoW folder (macOS: `WTF/Account/<ACCOUNT>/SavedVariables/`). It only refreshes on `/reload` or logout, so if the timestamp is old, ask the user to `/reload` and wait.
 - **Registered computer:** locate the file with a search under the WoW folder. If copying it to your box fails (some drives or synced folders can't be copied directly), first copy it with a Shell command on that computer into a plain folder in the user's home directory, then copy that to your box.
 - **No registered computer:** ask the user to attach the file in chat.
 - Optional: if the user also runs a gear/bag export addon, use it for equipped items. Otherwise use the equipped data in this addon's file if present, or ask the user for a screenshot of their character panel.

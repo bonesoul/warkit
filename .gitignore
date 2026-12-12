@@ -1,2 +1,5 @@
 # build output - release zips are produced by GitHub Actions, not committed
 dist/
+
+# downloads kept by tools/builddata -cache
+tools/builddata/.cache/

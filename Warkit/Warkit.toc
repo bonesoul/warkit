@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: Warkit
+## Notes: Your PvP gear plan in game: every honor, reputation and quest reward you can use, its price and what you still need (/warkit show). Also saves your PvP progress to SavedVariables for outside tools.
+## Author: Huseyin Uslu
+## Version: 1.2.0
+## SavedVariables: WarkitDB
+## X-Curse-Project-ID: 1868474
+
+Data.lua
+Warkit.lua
+UI.lua

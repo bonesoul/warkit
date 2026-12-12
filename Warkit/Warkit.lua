@@ -1,9 +1,9 @@
--- PvP Progression Exporter: saves honor, reputation, PvP tokens, gear and bags to
--- SavedVariables (PvPProgressionExporterDB[full name]) so a script can read them
+-- Warkit: saves honor, reputation, PvP tokens, gear and bags to
+-- SavedVariables (WarkitDB[full name]) so a script can read them
 -- outside the game. Every client call is guarded: this file must never throw.
 
-local ADDON = "PvPProgressionExporter"
-local VERSION = "1.1.0"
+local ADDON = "Warkit"
+local VERSION = "1.2.0"
 local MIN_SAVE_INTERVAL = 5   -- seconds between two saves
 local EVENT_DELAY = 0.5       -- lets a burst of events settle into one save
 
@@ -13,9 +13,11 @@ local MARK_ITEM_IDS = { 20558, 20559, 20560 }
 local MARK_NAME_PATTERNS = { "mark of honor" }
 -- On WoW Forever honor is a currency, not a weekly rank standing.
 local HONOR_CURRENCY_ID = 1792
+local PVP_RANK_CURRENCY_ID = 3473
+local PVP_RANK_FACTION_ID = 2800
 local HONOR_CURRENCY_NAME = "Honor Points"
 
--- Battleground factions for the /ppe summary: faction id -> English name.
+-- Battleground factions for the /warkit summary: faction id -> English name.
 local BG_FACTIONS = {
   [729] = "Frostwolf Clan", [510] = "The Defilers", [889] = "Warsong Outriders",
   [2798] = "Darkspear Raiders", -- WoW Forever's own battleground faction
@@ -47,7 +49,7 @@ local function now()
 end
 
 local function say(text)
-  local line = "|cff33ff99PvP Export|r: " .. tostring(text)
+  local line = "|cff33ff99Warkit|r: " .. tostring(text)
   if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
     pcall(DEFAULT_CHAT_FRAME.AddMessage, DEFAULT_CHAT_FRAME, line)
   elseif type(print) == "function" then
@@ -221,6 +223,38 @@ local function scanHonor()
       raw.GetPVPRankInfo = { "error" }
     end
   end
+
+  -- This client has no UnitPVPRank: the rank is the hidden currency
+  -- "Renown - PvP Rank" (0 to 14), mirrored as the renown of a major faction.
+  local currencyInfo = resolve("C_CurrencyInfo.GetCurrencyInfo")
+  available["C_CurrencyInfo.GetCurrencyInfo"] = currencyInfo ~= nil
+  if currencyInfo then
+    local ok, values = call(currencyInfo, PVP_RANK_CURRENCY_ID)
+    local info = ok and values[1] or nil
+    if type(info) == "table" then
+      raw.pvp_rank_currency = { num(info.quantity), num(info.maxQuantity), tostring(info.name) }
+      honor.rank_currency = num(info.quantity)
+    end
+  end
+  local progression = resolve("C_MajorFactions.GetMajorFactionProgressionInfo")
+  local factionData = resolve("C_MajorFactions.GetMajorFactionData")
+  available["C_MajorFactions.GetMajorFactionProgressionInfo"] = progression ~= nil
+  available["C_MajorFactions.GetMajorFactionData"] = factionData ~= nil
+  for _, majorFaction in ipairs({ progression or false, factionData or false }) do
+    if majorFaction and not honor.rank_renown then
+    local ok, values = call(majorFaction, PVP_RANK_FACTION_ID)
+    local info = ok and values[1] or nil
+    if type(info) == "table" then
+      raw.pvp_rank_faction = {
+        num(info.renownLevel), num(info.renownReputationEarned), num(info.renownLevelThreshold), tostring(info.name),
+      }
+      honor.rank_renown = num(info.renownLevel)
+      honor.rank_points = num(info.renownReputationEarned)
+      honor.rank_points_needed = num(info.renownLevelThreshold)
+    end
+    end
+  end
+  if not honor.rank_number then honor.rank_number = honor.rank_currency or honor.rank_renown end
 
   return honor, raw, available
 end
@@ -672,8 +706,8 @@ local function currentRecord()
   if type(name) ~= "string" or name == "" then return nil end
   local last = surname()
   local key = last and (name .. " " .. last) or name
-  if type(PvPProgressionExporterDB) ~= "table" then return nil, key, name, last end
-  local record = PvPProgressionExporterDB[key]
+  if type(WarkitDB) ~= "table" then return nil, key, name, last end
+  local record = WarkitDB[key]
   if type(record) ~= "table" then return nil, key, name, last end
   return record, key, name, last
 end
@@ -778,8 +812,8 @@ local function save(reason)
   record.events_registered = table.concat(registered, ",")
   record.errors = #errors > 0 and table.concat(errors, " | ") or nil
 
-  if type(PvPProgressionExporterDB) ~= "table" then PvPProgressionExporterDB = {} end
-  PvPProgressionExporterDB[key] = record
+  if type(WarkitDB) ~= "table" then WarkitDB = {} end
+  WarkitDB[key] = record
   lastSave = now()
   return true, record
 end
@@ -843,7 +877,7 @@ for _, event in ipairs(EVENTS) do
 end
 
 ------------------------------------------------------------------------------
--- /ppe
+-- /warkit
 ------------------------------------------------------------------------------
 
 local function show(value)
@@ -956,16 +990,19 @@ local function slash(message)
       record = fresh
     end
     summary(record)
+  elseif command == "show" or command == "ui" or command == "gear" then
+    local toggle = _G.Warkit_ToggleWindow
+    if type(toggle) == "function" then toggle() else say("the progression window did not load.") end
   else
-    say("/ppe - summary; /ppe dump - save now. /pvpexport works too.")
+    say("/warkit - summary; /warkit show - progression window; /warkit dump - save now. /wk works too.")
   end
 end
 
-SLASH_PVPPROGRESSIONEXPORTER1 = "/ppe"
-SLASH_PVPPROGRESSIONEXPORTER2 = "/pvpexport"
+SLASH_WARKIT1 = "/warkit"
+SLASH_WARKIT2 = "/wk"
 -- Only our own key is added: SlashCmdList itself is never replaced.
 if type(SlashCmdList) == "table" then
-  SlashCmdList.PVPPROGRESSIONEXPORTER = function(message)
+  SlashCmdList.WARKIT = function(message)
     local ok, err = pcall(slash, message)
     if not ok then say("error: " .. tostring(err)) end
   end

@@ -1,0 +1,57 @@
+name: Update data
+
+# Regenerates Warkit/Data.lua from AllTheThings and the WoW
+# Forever client tables on wago.tools (no game client is downloaded), and
+# commits the file to develop only when it changed. The release workflow
+# packages whatever is committed, so a release never depends on these sites.
+#
+# Runs weekly, and by hand (Actions > Update data > Run workflow).
+on:
+  schedule:
+    - cron: "17 5 * * 3" # Wednesdays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache: false
+
+      - name: Generate Data.lua
+        working-directory: tools/builddata
+        run: go run . -report
+
+      - name: Commit when changed
+        run: |
+          file="Warkit/Data.lua"
+          if git diff --quiet -- "$file"; then
+            echo "::notice::Data.lua is unchanged."
+            exit 0
+          fi
+          # A generated file that lost most of its items means a source changed
+          # shape: stop here so a person looks at it.
+          before="$(git show "HEAD:$file" | grep -c '^    \[' || true)"
+          after="$(grep -c '^    \[' "$file" || true)"
+          if [ "$after" -lt $((before * 8 / 10)) ]; then
+            echo "::error::Data.lua went from $before to $after entries; not committed."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$file"
+          git commit -m "chore: update PvP reward data."
+          git push origin HEAD:develop

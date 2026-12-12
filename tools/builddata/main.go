@@ -1,0 +1,939 @@
+// builddata writes Warkit/Data.lua: every PvP reward item of
+// WoW Forever with its source, cost and requirements.
+//
+// Sources, read on every run (no game client is downloaded):
+//   - AllTheThings (MIT), .contrib/.db/forever/pvp: which items the honor and
+//     battleground vendors sell, for which side and class, the honor and mark
+//     costs it has recorded, and the battleground quests with their rewards.
+//   - wago.tools, product wowf, newest build: the client tables ItemSparse,
+//     Item and ItemExtendedCost as CSV, for item facts, gold prices, required
+//     standings and to check each cost against the client's own cost rows.
+//   - rules.go: the few hand-kept facts neither source has (PvP ranks).
+//
+// Usage: go run . [-out path] [-cache dir] [-report]
+package main
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	wagoBase  = "https://wago.tools"
+	product   = "wowf"
+	attBase   = "https://raw.githubusercontent.com/ATTWoWAddon/AllTheThings/master/.contrib/.db/forever/pvp/"
+	userAgent = "Warkit-builddata (+https://github.com/bonesoul/warkit)"
+)
+
+// ---------------------------------------------------------------- fetching --
+
+var cacheDir string
+
+// fetch returns the body of url. With -cache, a copy under the cache folder is
+// used when present and written when not.
+func fetch(name, address string) ([]byte, error) {
+	var path string
+	if cacheDir != "" {
+		path = filepath.Join(cacheDir, filepath.FromSlash(name))
+		if body, err := os.ReadFile(path); err == nil && len(body) > 0 {
+			return body, nil
+		}
+	}
+	var last error
+	for attempt := 1; attempt <= 4; attempt++ {
+		body, err := get(address)
+		if err == nil {
+			if path != "" {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+					_ = os.WriteFile(path, body, 0o644)
+				}
+			}
+			time.Sleep(500 * time.Millisecond) // one request at a time, politely
+			return body, nil
+		}
+		last = err
+		time.Sleep(time.Duration(attempt) * 2 * time.Second)
+	}
+	return nil, fmt.Errorf("fetch %s: %w", address, last)
+}
+
+func get(address string) ([]byte, error) {
+	request, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	client := &http.Client{Timeout: 120 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
+	}
+	return io.ReadAll(response.Body)
+}
+
+// latestBuild returns the newest wowf build version known to wago.tools.
+func latestBuild() (string, error) {
+	body, err := fetch("wago/builds.json", wagoBase+"/api/builds")
+	if err != nil {
+		return "", err
+	}
+	var builds map[string][]struct {
+		Version   string `json:"version"`
+		CreatedAt string `json:"created_at"`
+	}
+	if err := json.Unmarshal(body, &builds); err != nil {
+		return "", fmt.Errorf("build list: %w", err)
+	}
+	list := builds[product]
+	if len(list) == 0 {
+		return "", fmt.Errorf("build list has no %q product", product)
+	}
+	sort.Slice(list, func(a, b int) bool { return list[a].CreatedAt > list[b].CreatedAt })
+	return list[0].Version, nil
+}
+
+type row map[string]string
+
+func (r row) num(key string) int {
+	value, _ := strconv.Atoi(strings.TrimSpace(r[key]))
+	return value
+}
+
+// table loads one client table as rows keyed by column name.
+func table(build, name string) ([]row, error) {
+	body, err := fetch("wago/"+build+"/"+name+".csv", wagoBase+"/db2/"+name+"/csv?build="+url.QueryEscape(build))
+	if err != nil {
+		return nil, err
+	}
+	reader := csv.NewReader(strings.NewReader(string(body)))
+	reader.LazyQuotes = true
+	reader.FieldsPerRecord = -1
+	records, err := reader.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	if len(records) < 2 {
+		return nil, fmt.Errorf("%s: no rows", name)
+	}
+	header := records[0]
+	rows := make([]row, 0, len(records)-1)
+	for _, record := range records[1:] {
+		r := make(row, len(header))
+		for i, column := range header {
+			if i < len(record) {
+				r[column] = record[i]
+			}
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
+// ------------------------------------------------------------------- model --
+
+type cost struct {
+	Honor int
+	Marks map[string]int // mark key -> count
+	Other bool           // a cost part that is neither honor nor a mark
+}
+
+func (c *cost) empty() bool { return c == nil || (c.Honor == 0 && len(c.Marks) == 0) }
+
+// key is a stable text form, used to compare costs.
+func (c *cost) key() string {
+	if c.empty() {
+		return ""
+	}
+	parts := []string{strconv.Itoa(c.Honor)}
+	for _, mark := range sortedKeys(c.Marks) {
+		parts = append(parts, mark+"="+strconv.Itoa(c.Marks[mark]))
+	}
+	return strings.Join(parts, ",")
+}
+
+// seen is one place AllTheThings lists an item.
+type seen struct {
+	ID       int
+	Name     string // from the comment after the item
+	File     string // "" for the Premier gear file, else the battleground key
+	Side     string // "H", "A" or ""
+	Class    string // class token from a class section, or ""
+	NPC      int    // vendor, when listed under one
+	Quest    int    // quest, when listed as its reward
+	Group    string // class section and set number, to pair rare with epic
+	Grade    string // "epic" or "rare" from the set comment
+	Faction  int    // minReputation written on the item
+	Standing int
+	Cost     *cost
+}
+
+type vendor struct {
+	Name, Side, Map string
+	X, Y            float64
+	BG              string
+}
+
+type quest struct {
+	Name, Side, BG string
+	Faction        int
+	Standing       int
+}
+
+type frame struct {
+	indent   int
+	side     string
+	class    string
+	section  string
+	npc      int
+	quest    int
+	faction  int
+	standing int
+	group    string
+	item     *seen
+	vendor   *vendor
+	questRef *quest
+}
+
+var (
+	openRe    = regexp.MustCompile(`^(?:groups = )?([A-Za-z]+)\(([A-Za-z0-9_.]+)`)
+	costRe    = regexp.MustCompile(`\{\s*"([ic])",\s*(\d+),\s*(\d+)\s*\}`)
+	repRe     = regexp.MustCompile(`minReputation = \{\s*([A-Za-z0-9_]+),\s*([A-Z]+)\s*\}`)
+	coordRe   = regexp.MustCompile(`coord = \{\s*([0-9.]+),\s*([0-9.]+),\s*MAP\.([A-Z0-9_]+)`)
+	commentRe = regexp.MustCompile(`--\s*(.+?)\s*$`)
+	setRe     = regexp.MustCompile(`^--\s*(Epic|Rare) set:`)
+)
+
+// parseATT reads one AllTheThings data file. The files are written one
+// statement per line and indented with tabs, so a block is tracked by its
+// indent: attributes sit one level deeper, the closing line at the same level.
+func parseATT(text, bg string, vendors map[int]*vendor, quests map[int]*quest) []*seen {
+	var out []*seen
+	var stack []*frame
+	sections := 0
+	setNumber := 0
+
+	inherit := func() frame {
+		var f frame
+		for _, s := range stack {
+			if s.side != "" {
+				f.side = s.side
+			}
+			if s.class != "" {
+				f.class = s.class
+			}
+			if s.section != "" {
+				f.section = s.section
+			}
+			if s.npc != 0 {
+				f.npc = s.npc
+			}
+			if s.quest != 0 {
+				f.quest = s.quest
+			}
+			if s.faction != 0 {
+				f.faction, f.standing = s.faction, s.standing
+			}
+			if s.group != "" {
+				f.group = s.group
+			}
+		}
+		return f
+	}
+
+	grade := ""
+	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		indent := len(raw) - len(strings.TrimLeft(raw, "\t"))
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if m := setRe.FindStringSubmatch(line); m != nil {
+			grade = strings.ToLower(m[1])
+			if grade == "epic" {
+				setNumber++
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "--") {
+			continue
+		}
+		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
+			stack = stack[:len(stack)-1]
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+
+		if m := openRe.FindStringSubmatch(line); m != nil {
+			kind, arg := m[1], m[2]
+			opens := strings.HasSuffix(strings.TrimSpace(stripComment(line)), "{")
+			ctx := inherit()
+			f := &frame{indent: indent}
+			number, numeric := 0, false
+			if n, err := strconv.Atoi(arg); err == nil {
+				number, numeric = n, true
+			}
+			comment := ""
+			if c := commentRe.FindStringSubmatch(line); c != nil {
+				comment = c[1]
+			}
+			switch kind {
+			case "n":
+				if numeric {
+					if ctx.section == "VENDORS" {
+						f.npc = number
+						f.vendor = &vendor{Name: vendorName(comment), BG: bg}
+						vendors[number] = f.vendor
+					} else {
+						f.section = "NPC" // a creature, not a vendor: its items are drops
+					}
+				} else {
+					f.section = arg
+					if arg == "FACTION_HEADER_HORDE" {
+						f.side = "H"
+					} else if arg == "FACTION_HEADER_ALLIANCE" {
+						f.side = "A"
+					}
+				}
+			case "cl":
+				sections++
+				f.class = arg
+				f.group = "c" + strconv.Itoa(sections)
+				grade = ""
+			case "q":
+				if numeric {
+					f.quest = number
+					f.questRef = &quest{Name: questName(comment), BG: bg}
+					quests[number] = f.questRef
+				}
+			case "objective":
+				f.section = "OBJECTIVE"
+			case "i":
+				if numeric {
+					item := &seen{ID: number, Name: itemName(comment), File: bg, Side: ctx.side, Class: ctx.class, NPC: ctx.npc,
+						Quest: ctx.quest, Faction: ctx.faction, Standing: ctx.standing}
+					if ctx.group != "" && grade != "" {
+						item.Group = ctx.group + "s" + strconv.Itoa(setNumber)
+						item.Grade = grade
+					}
+					keep := bg == "" || ctx.npc != 0 || (ctx.quest != 0 && ctx.section != "OBJECTIVE")
+					if ctx.section == "NPC" {
+						keep = false
+					}
+					if keep {
+						out = append(out, item)
+					}
+					f.item = item
+				}
+			}
+			applyAttributes(line, f)
+			if opens {
+				stack = append(stack, f)
+			}
+			continue
+		}
+
+		if top != nil {
+			applyAttributes(line, top)
+		}
+	}
+	return out
+}
+
+// applyAttributes reads the attributes written on one line into a block.
+func applyAttributes(line string, f *frame) {
+	code := stripComment(line)
+	if strings.Contains(code, "HORDE_ONLY") && strings.Contains(code, "races") {
+		f.side = "H"
+	} else if strings.Contains(code, "ALLIANCE_ONLY") && strings.Contains(code, "races") {
+		f.side = "A"
+	}
+	if m := repRe.FindStringSubmatch(code); m != nil {
+		faction, err := strconv.Atoi(m[1])
+		if err != nil {
+			faction = attFactions[m[1]]
+		}
+		f.faction, f.standing = faction, standingIDs[m[2]]
+	}
+	if f.vendor != nil {
+		if f.side != "" {
+			f.vendor.Side = f.side
+		}
+		if m := coordRe.FindStringSubmatch(code); m != nil {
+			f.vendor.X, _ = strconv.ParseFloat(m[1], 64)
+			f.vendor.Y, _ = strconv.ParseFloat(m[2], 64)
+			f.vendor.Map = m[3]
+		}
+	}
+	if f.questRef != nil {
+		if f.side != "" {
+			f.questRef.Side = f.side
+		}
+		if f.faction != 0 {
+			f.questRef.Faction, f.questRef.Standing = f.faction, f.standing
+		}
+	}
+	if f.item != nil {
+		if f.side != "" {
+			f.item.Side = f.side
+		}
+		if f.faction != 0 {
+			f.item.Faction, f.item.Standing = f.faction, f.standing
+		}
+		for _, m := range costRe.FindAllStringSubmatch(code, -1) {
+			id, _ := strconv.Atoi(m[2])
+			count, _ := strconv.Atoi(m[3])
+			if f.item.Cost == nil {
+				f.item.Cost = &cost{Marks: map[string]int{}}
+			}
+			switch {
+			case m[1] == "c" && id == honorCurrency:
+				f.item.Cost.Honor = count
+			case m[1] == "i" && markKeys[id] != "":
+				f.item.Cost.Marks[markKeys[id]] = count
+			default:
+				f.item.Cost.Other = true
+			}
+		}
+	}
+}
+
+func stripComment(line string) string {
+	if i := strings.Index(line, "--"); i >= 0 {
+		return line[:i]
+	}
+	return line
+}
+
+// vendorName drops the "<Title>" part of "Kelm Hargunth <Warsong Supply Officer>".
+func vendorName(comment string) string {
+	if i := strings.Index(comment, "<"); i > 0 {
+		comment = comment[:i]
+	}
+	return strings.TrimSpace(comment)
+}
+
+// itemName drops a trailing note in square brackets.
+func itemName(comment string) string {
+	if i := strings.Index(comment, "["); i > 0 {
+		comment = comment[:i]
+	}
+	return strings.TrimSpace(comment)
+}
+
+// questName drops a trailing "(Horde)" or "(Alliance)".
+func questName(comment string) string {
+	for _, suffix := range []string{"(Horde)", "(Alliance)"} {
+		comment = strings.TrimSuffix(strings.TrimSpace(comment), suffix)
+	}
+	return strings.TrimSpace(comment)
+}
+
+// ------------------------------------------------------------------ output --
+
+type item struct {
+	ID       int
+	Name     string
+	Quality  int
+	ItemLvl  int
+	ReqLvl   int
+	Inv      int
+	Classes  []string
+	Armor    string
+	Side     string
+	Source   string // honor, upgrade, seal, rep, quest
+	BG       string
+	Honor    int
+	Marks    map[string]int
+	Gold     int
+	Rank     int
+	Faction  int
+	Standing int
+	NPC      int
+	Quest    int
+	From     int // upgrade: the rare piece
+	Seal     int // upgrade: the seal
+	Slot     int // seal: inventory type it upgrades
+	Mirrored bool
+	Checked  bool // the honor and mark cost matches a row of the client's cost table
+}
+
+func main() {
+	out := flag.String("out", filepath.FromSlash("../../Warkit/Data.lua"), "file to write")
+	flag.StringVar(&cacheDir, "cache", "", "folder to keep downloads in (reused when present)")
+	report := flag.Bool("report", false, "print coverage and warnings")
+	flag.Parse()
+
+	if err := run(*out, *report); err != nil {
+		fmt.Fprintln(os.Stderr, "builddata:", err)
+		os.Exit(1)
+	}
+}
+
+func run(out string, report bool) error {
+	build, err := latestBuild()
+	if err != nil {
+		return err
+	}
+	sparseRows, err := table(build, "ItemSparse")
+	if err != nil {
+		return err
+	}
+	itemRows, err := table(build, "Item")
+	if err != nil {
+		return err
+	}
+	costRows, err := table(build, "ItemExtendedCost")
+	if err != nil {
+		return err
+	}
+	sparse := map[int]row{}
+	for _, r := range sparseRows {
+		sparse[r.num("ID")] = r
+	}
+	base := map[int]row{}
+	for _, r := range itemRows {
+		base[r.num("ID")] = r
+	}
+
+	// Every honor and mark price the client knows, as cost keys.
+	clientCosts := map[string]bool{}
+	for _, r := range costRows {
+		c := &cost{Marks: map[string]int{}}
+		for i := 0; i < 5; i++ {
+			n := strconv.Itoa(i)
+			if r.num("CurrencyID_"+n) == honorCurrency {
+				c.Honor = r.num("CurrencyCount_" + n)
+			}
+			if key := markKeys[r.num("ItemID_"+n)]; key != "" {
+				c.Marks[key] = r.num("ItemCount_" + n)
+			}
+		}
+		if !c.empty() {
+			clientCosts[c.key()] = true
+		}
+	}
+
+	vendors := map[int]*vendor{}
+	quests := map[int]*quest{}
+	var all []*seen
+	for _, file := range attFiles {
+		body, err := fetch("att/"+file.Path, attBase+strings.ReplaceAll(file.Path, " ", "%20"))
+		if err != nil {
+			return err
+		}
+		found := parseATT(string(body), file.BG, vendors, quests)
+		if len(found) == 0 {
+			return fmt.Errorf("%s: no items found; the file layout may have changed", file.Path)
+		}
+		all = append(all, found...)
+	}
+
+	var warnings []string
+	warn := func(format string, args ...any) { warnings = append(warnings, fmt.Sprintf(format, args...)) }
+
+	items := map[int]*item{}
+	missing := map[int]bool{}  // items with no row in the client table
+	groupOf := map[int]*seen{} // Premier armor: where the item sits in its class section
+	for _, s := range all {
+		// A few items exist only as server hotfixes: the client table has no
+		// row, so they are written with what AllTheThings says about them.
+		facts, known := sparse[s.ID]
+		if !known {
+			if s.Name == "" {
+				warn("item %d is not in the client table and has no name; skipped", s.ID)
+				continue
+			}
+			facts = row{"Display_lang": s.Name}
+			missing[s.ID] = true
+		}
+		it := items[s.ID]
+		if it == nil {
+			it = &item{ID: s.ID, Name: facts["Display_lang"], Quality: facts.num("OverallQualityID"),
+				ItemLvl: facts.num("ItemLevel"), ReqLvl: facts.num("RequiredLevel"), Inv: facts.num("InventoryType"),
+				Side: s.Side, BG: s.File}
+			if it.Inv == 20 {
+				it.Inv = 5 // robes are chest pieces
+			}
+			if mask := facts.num("AllowableClass"); mask > 0 {
+				for _, c := range classBits {
+					if mask&c.Bit != 0 {
+						it.Classes = append(it.Classes, c.Name)
+					}
+				}
+			}
+			if b, ok := base[s.ID]; ok && b.num("ClassID") == 4 {
+				it.Armor = armorTypes[b.num("SubclassID")]
+			}
+			items[s.ID] = it
+		} else if it.Side != s.Side {
+			it.Side = "" // sold to both sides
+		}
+		if len(it.Classes) == 0 && s.Class != "" {
+			it.Classes = []string{s.Class}
+		}
+		switch {
+		case s.File == "":
+			it.Source = "honor"
+			if s.Group != "" {
+				groupOf[s.ID] = s
+			}
+			if !s.Cost.empty() {
+				it.Honor, it.Marks = s.Cost.Honor, s.Cost.Marks
+			}
+		case s.NPC != 0:
+			it.Source, it.NPC = "rep", s.NPC
+		case s.Quest != 0 && it.Source == "":
+			it.Source, it.Quest = "quest", s.Quest
+		}
+		if s.Faction != 0 && it.Faction == 0 {
+			it.Faction, it.Standing = s.Faction, s.Standing
+		}
+		// Required standing and gold price from the client table.
+		if it.Source == "rep" || it.Source == "quest" {
+			if standing := facts.num("MinReputation"); standing > 0 && it.Standing == 0 {
+				it.Standing = standing + 1 // table counts from 0 (Hated), the game from 1
+				it.Faction = facts.num("MinFactionID")
+			}
+			if it.Faction == 0 && it.Standing != 0 && it.Side != "" {
+				it.Faction = bgFactions[s.File][it.Side]
+			}
+		}
+		if it.Source == "rep" {
+			it.Gold = facts.num("BuyPrice")
+		}
+	}
+
+	// Quest rewards that are not gear (tokens, consumables) are left out.
+	for id, it := range items {
+		if it.Source == "quest" && it.Inv == 0 && !missing[id] {
+			delete(items, id)
+		}
+	}
+
+	// Seals: the slot each one upgrades, and its rank.
+	seals := map[int]*item{} // inventory type -> seal
+	for _, it := range items {
+		if it.Source != "honor" || !strings.Contains(it.Name, "Seal") || it.Inv != 0 {
+			continue
+		}
+		for _, w := range sealSlots {
+			if strings.Contains(it.Name, w.Word) {
+				it.Source, it.Slot, it.Rank = "seal", w.Inv, sealRanks[w.Inv]
+				it.Side = "" // listed once, under one side's header, but sold to both
+				seals[w.Inv] = it
+				break
+			}
+		}
+		if it.Source != "seal" {
+			warn("seal %d %q: slot not recognised", it.ID, it.Name)
+		}
+	}
+
+	// AllTheThings has the honor vendor prices for one side only. The price of
+	// a piece depends on its slot (and for weapons on its kind), not on side
+	// or class, so the other side's pieces take the price of their counterpart.
+	// A key whose known prices disagree is not used.
+	fine := map[string]string{}   // item class, subclass, slot, quality -> cost key
+	coarse := map[string]string{} // item class, slot, quality -> cost key
+	costs := map[string]*cost{}
+	note := func(table map[string]string, key string, c *cost) {
+		if old, ok := table[key]; ok && old != c.key() {
+			table[key] = "?"
+			return
+		}
+		table[key] = c.key()
+	}
+	keys := func(it *item) (string, string) {
+		b := base[it.ID]
+		c := fmt.Sprintf("%d/%d/%d", b.num("ClassID"), it.Inv, it.Quality)
+		return fmt.Sprintf("%s/%d", c, b.num("SubclassID")), c
+	}
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if it.Source != "honor" || (it.Honor == 0 && len(it.Marks) == 0) {
+			continue
+		}
+		c := &cost{Honor: it.Honor, Marks: it.Marks}
+		costs[c.key()] = c
+		f, k := keys(it)
+		note(fine, f, c)
+		note(coarse, k, c)
+	}
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		if it.Source != "honor" || it.Honor != 0 || len(it.Marks) != 0 || it.Quality != 3 && groupOf[id] != nil {
+			continue
+		}
+		f, k := keys(it)
+		found := fine[f]
+		if found == "" || found == "?" {
+			found = coarse[k]
+		}
+		if c := costs[found]; c != nil {
+			it.Honor, it.Marks, it.Mirrored = c.Honor, c.Marks, true
+		}
+	}
+
+	// Epic Premier armor: the rare piece of the same set and slot, plus the
+	// slot's seal. The rank is the seal's.
+	rareOf := map[string]int{}
+	for id, s := range groupOf {
+		if s.Grade == "rare" {
+			rareOf[s.Group+"/"+strconv.Itoa(items[id].Inv)] = id
+		}
+	}
+	for _, id := range sortedItems(items) {
+		s := groupOf[id]
+		if s == nil || s.Grade != "epic" {
+			continue
+		}
+		it := items[id]
+		it.Source = "upgrade"
+		it.From = rareOf[s.Group+"/"+strconv.Itoa(it.Inv)]
+		if it.From == 0 {
+			warn("epic %d %q has no rare piece in its set", id, it.Name)
+		}
+		if seal := seals[it.Inv]; seal != nil {
+			it.Seal, it.Rank = seal.ID, seal.Rank
+			it.Honor, it.Marks, it.Mirrored = 0, nil, false
+		} else {
+			warn("epic %d %q has no seal for its slot", id, it.Name)
+		}
+	}
+
+	// Ranks of the remaining honor vendor items, and the cost check.
+	for _, it := range items {
+		if it.Source == "honor" && it.Rank == 0 {
+			for _, r := range nameRanks {
+				if strings.Contains(it.Name, r.Word) {
+					it.Rank = r.Rank
+					break
+				}
+			}
+		}
+		if it.Honor != 0 || len(it.Marks) != 0 {
+			c := &cost{Honor: it.Honor, Marks: it.Marks}
+			it.Checked = clientCosts[c.key()]
+			if !it.Checked {
+				warn("item %d %q: cost %s is not a row of the client cost table", it.ID, it.Name, c.key())
+			}
+		} else if it.Source == "honor" || it.Source == "seal" {
+			warn("item %d %q: no cost known", it.ID, it.Name)
+		}
+	}
+
+	// Only vendors and quests that items point at are written.
+	usedVendors, usedQuests := map[int]bool{}, map[int]bool{}
+	for _, it := range items {
+		usedVendors[it.NPC] = true
+		usedQuests[it.Quest] = true
+	}
+
+	text := render(build, items, vendors, quests, usedVendors, usedQuests)
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, []byte(text), 0o644); err != nil {
+		return err
+	}
+
+	if report {
+		counts := map[string]int{}
+		priced := map[string]int{}
+		for _, it := range items {
+			counts[it.Source]++
+			if it.Honor != 0 || len(it.Marks) != 0 || it.Gold != 0 || it.Source == "upgrade" || it.Source == "quest" {
+				priced[it.Source]++
+			}
+		}
+		fmt.Printf("build %s, %d items written to %s\n", build, len(items), out)
+		for _, source := range sortedKeys(counts) {
+			fmt.Printf("  %-8s %4d items, %4d with a price or source\n", source, counts[source], priced[source])
+		}
+		sort.Strings(warnings)
+		fmt.Printf("%d items are not in the client table (name and requirements from AllTheThings only)\n", len(missing))
+		fmt.Printf("%d warnings\n", len(warnings))
+		for _, w := range warnings {
+			fmt.Println("  " + w)
+		}
+	}
+	return nil
+}
+
+func render(build string, items map[int]*item, vendors map[int]*vendor, quests map[int]*quest,
+	usedVendors, usedQuests map[int]bool) string {
+	var b strings.Builder
+	b.WriteString("-- GENERATED by tools/builddata. Do not edit by hand: run the generator instead.\n")
+	b.WriteString("-- Item lists, sides, classes, honor and mark costs and battleground quests:\n")
+	b.WriteString("--   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,\n")
+	b.WriteString("--   Copyright (c) AllTheThings WoW Addon.\n")
+	b.WriteString("-- Item facts, gold prices and required standings: the WoW Forever client tables,\n")
+	b.WriteString("--   build " + build + ", read through wago.tools.\n")
+	b.WriteString("-- PvP ranks: tools/builddata/rules.go.\n")
+	b.WriteString("--\n")
+	b.WriteString("-- items[id]: name, q quality, ilvl, lvl required level, inv inventory type,\n")
+	b.WriteString("--   (those five are absent for an item the client table has no row for),\n")
+	b.WriteString("--   classes (absent: any class), armor, side \"H\"/\"A\" (absent: both),\n")
+	b.WriteString("--   src: honor (honor vendor), upgrade (rare piece `from` + `seal`), seal (upgrades\n")
+	b.WriteString("--   inventory type `slot`), rep (battleground vendor `npc`), quest (reward of `quest`),\n")
+	b.WriteString("--   bg battleground, honor, marks, gold (copper), rank PvP rank needed,\n")
+	b.WriteString("--   faction + standing (5 Friendly, 6 Honored, 7 Revered, 8 Exalted),\n")
+	b.WriteString("--   mirrored: price taken from the other side's counterpart,\n")
+	b.WriteString("--   unchecked: price not found in the client's cost table.\n")
+	b.WriteString("WarkitData = {\n")
+	b.WriteString("  build = " + quote(build) + ",\n")
+	b.WriteString("  marks = { WSG = 20558, AB = 20559, AV = 20560, DI = 274895 },\n")
+	b.WriteString("  items = {\n")
+	for _, id := range sortedItems(items) {
+		it := items[id]
+		fields := []string{"name = " + quote(it.Name)}
+		add := func(format string, args ...any) { fields = append(fields, fmt.Sprintf(format, args...)) }
+		if it.ItemLvl != 0 {
+			add("q = %d, ilvl = %d, lvl = %d, inv = %d", it.Quality, it.ItemLvl, it.ReqLvl, it.Inv)
+		}
+		if len(it.Classes) > 0 {
+			quoted := make([]string, len(it.Classes))
+			for i, c := range it.Classes {
+				quoted[i] = quote(c)
+			}
+			add("classes = { %s }", strings.Join(quoted, ", "))
+		}
+		if it.Armor != "" {
+			add("armor = %s", quote(it.Armor))
+		}
+		if it.Side != "" {
+			add("side = %s", quote(it.Side))
+		}
+		add("src = %s", quote(it.Source))
+		if it.BG != "" {
+			add("bg = %s", quote(it.BG))
+		}
+		if it.From != 0 {
+			add("from = %d", it.From)
+		}
+		if it.Seal != 0 {
+			add("seal = %d", it.Seal)
+		}
+		if it.Slot != 0 {
+			add("slot = %d", it.Slot)
+		}
+		if it.Honor != 0 {
+			add("honor = %d", it.Honor)
+		}
+		if len(it.Marks) > 0 {
+			var marks []string
+			for _, key := range sortedKeys(it.Marks) {
+				marks = append(marks, fmt.Sprintf("%s = %d", key, it.Marks[key]))
+			}
+			add("marks = { %s }", strings.Join(marks, ", "))
+		}
+		if it.Gold != 0 {
+			add("gold = %d", it.Gold)
+		}
+		if it.Rank != 0 {
+			add("rank = %d", it.Rank)
+		}
+		if it.Faction != 0 {
+			add("faction = %d", it.Faction)
+		}
+		if it.Standing != 0 {
+			add("standing = %d", it.Standing)
+		}
+		if it.NPC != 0 {
+			add("npc = %d", it.NPC)
+		}
+		if it.Quest != 0 {
+			add("quest = %d", it.Quest)
+		}
+		if it.Mirrored {
+			add("mirrored = true")
+		}
+		if (it.Honor != 0 || len(it.Marks) > 0) && !it.Checked {
+			add("unchecked = true")
+		}
+		fmt.Fprintf(&b, "    [%d] = { %s },\n", id, strings.Join(fields, ", "))
+	}
+	b.WriteString("  },\n  vendors = {\n")
+	for _, id := range sortedInts(vendors) {
+		if !usedVendors[id] {
+			continue
+		}
+		v := vendors[id]
+		fields := []string{"name = " + quote(v.Name)}
+		if v.Side != "" {
+			fields = append(fields, "side = "+quote(v.Side))
+		}
+		if v.BG != "" {
+			fields = append(fields, "bg = "+quote(v.BG))
+		}
+		if v.Map != "" {
+			fields = append(fields, "map = "+quote(v.Map), fmt.Sprintf("x = %g, y = %g", v.X, v.Y))
+		}
+		fmt.Fprintf(&b, "    [%d] = { %s },\n", id, strings.Join(fields, ", "))
+	}
+	b.WriteString("  },\n  quests = {\n")
+	for _, id := range sortedInts(quests) {
+		if !usedQuests[id] {
+			continue
+		}
+		q := quests[id]
+		fields := []string{"name = " + quote(q.Name)}
+		if q.Side != "" {
+			fields = append(fields, "side = "+quote(q.Side))
+		}
+		if q.BG != "" {
+			fields = append(fields, "bg = "+quote(q.BG))
+		}
+		if q.Faction != 0 {
+			fields = append(fields, fmt.Sprintf("faction = %d, standing = %d", q.Faction, q.Standing))
+		}
+		fmt.Fprintf(&b, "    [%d] = { %s },\n", id, strings.Join(fields, ", "))
+	}
+	b.WriteString("  },\n}\n")
+	return b.String()
+}
+
+func quote(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	s = strings.ReplaceAll(s, "\n", " ")
+	return `"` + s + `"`
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func sortedInts[V any](m map[int]V) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	return keys
+}
+
+func sortedItems(m map[int]*item) []int { return sortedInts(m) }

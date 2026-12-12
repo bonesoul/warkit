@@ -1,7 +1,11 @@
-# PvP Progression Exporter
+# Warkit
 
-A small World of Warcraft addon for **WoW Forever** that saves your character's PvP progress to a file, so
-tools outside the game can read it and plan your PvP gear progression.
+Your PvP gear plan for **WoW Forever**, in game. `/warkit show` lists, slot by slot, every honor vendor,
+battleground reputation and battleground quest reward your character can use that beats what you have equipped,
+with its price and what you still need: honor, Marks of Honor, gold, PvP rank or reputation standing.
+
+It also saves your character's PvP progress to a file, so tools outside the game can read it and plan with it.
+(Warkit was called PvP Progression Exporter up to version 1.1.0.)
 
 It saves what you spend to get PvP gear, and what you already have:
 
@@ -41,15 +45,18 @@ Any other script can read the file too: it is plain, flat Lua.
 
 ## Install
 
-1. Copy the `PvPProgressionExporter` folder into `Interface\AddOns` in the game folder.
+1. Copy the `Warkit` folder into `Interface\AddOns` in the game folder.
 2. Restart the game (a `/reload` does not pick up a newly added addon).
 
 ## Commands
 
-- `/ppe` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
-- `/ppe dump` saves now, without waiting for the next event.
+- `/warkit` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
+- `/warkit show` opens the progression window: slot by slot, the PvP rewards your character can use that beat what
+  is equipped, with the price of each and what you still need (honor, Marks of Honor, gold, PvP rank or
+  reputation standing). Hover a row for the item tooltip.
+- `/warkit dump` saves now, without waiting for the next event.
 
-`/pvpexport` works in place of `/ppe`.
+`/wk` works in place of `/warkit`.
 
 The addon also saves by itself on login, on honor, reputation, gear and bag changes, when the bank opens and on
 logout, at most once every 5 seconds.
@@ -57,16 +64,16 @@ logout, at most once every 5 seconds.
 ## Where the data is
 
 ```
-<game folder>\Account\<ACCOUNT NAME>\SavedVariables\PvPProgressionExporter.lua
+<game folder>\Account\<ACCOUNT NAME>\SavedVariables\Warkit.lua
 ```
 
 On a client with the usual layout the same path starts with `WTF\Account\`. The game writes this file only on
-`/reload`, logout or exit, so run `/reload` after `/ppe dump` to get fresh data on disk.
+`/reload`, logout or exit, so run `/reload` after `/warkit dump` to get fresh data on disk.
 
 ## Format
 
 ```lua
-PvPProgressionExporterDB = {
+WarkitDB = {
   ["Nitro Omar"] = {
     updated_at = 1765500000, updated_at_text = "2026-12-12 01:20:00",
     name = "Nitro", surname = "Omar", full_name = "Nitro Omar", guid = "Player-...",
@@ -108,17 +115,47 @@ PvPProgressionExporterDB = {
   appear on a later save. Bank contents are not saved, only the bank's mark counts.
 - `errors` is set when one part failed to read; that part then keeps its previous data.
 
+## Reward data
+
+The window reads `Warkit/Data.lua`, a generated file that is committed to the repository and
+shipped in the zip. Nothing is fetched while you play.
+
+- Which items the honor and battleground vendors sell, for which side and class, their honor and mark costs
+  and the battleground quests come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT
+  License, Copyright (c) AllTheThings WoW Addon).
+- Item facts, gold prices and required standings come from the WoW Forever client tables, read through
+  [wago.tools](https://wago.tools). The game client is never downloaded.
+- PvP ranks are a short hand-kept table in `tools/builddata/rules.go`.
+
+AllTheThings has the honor vendor prices for one side only; the other side's pieces take the price of their
+counterpart in the same slot and are marked `mirrored`. Every price is checked against the client's own cost
+table. Prices can be changed by the server at any time, so the vendor is the final word.
+
+To regenerate the file (Go 1.22 or later):
+
+```
+cd tools/builddata
+go run . -report
+```
+
+`-cache <folder>` keeps the downloads for later runs. The "Update data" workflow does the same every week, or
+when started by hand, and commits the file to `develop` only when it changed. To test a change, copy the addon
+folder into `Interface\AddOns` and `/reload`; no release is needed.
+
 ## Repository layout
 
-- `PvPProgressionExporter/`: the addon (`.toc` and `.lua`), the folder that goes into `Interface\AddOns`.
+- `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the exporter
+  (`Warkit.lua`), the reward data (`Data.lua`) and the window (`UI.lua`).
+- `tools/builddata/`: the Go program that writes `Data.lua`.
 - `skills/pvp-progression-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
 - `.github/workflows/release.yml`: the release build.
+- `.github/workflows/update-data.yml`: regenerates the reward data.
 
 ## Releasing
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`) on every push to `master`:
 
-1. Bump `## Version:` in `PvPProgressionExporter/PvPProgressionExporter.toc` (and `VERSION` in the `.lua`) on
+1. Bump `## Version:` in `Warkit/Warkit.toc` (and `VERSION` in the `.lua`) on
    `develop`.
 2. Merge `develop` into `master` and push.
 3. CI builds the zip, creates the `v<version>` GitHub release with the zip attached, and uploads the same
