@@ -19,7 +19,7 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   "Skipped" on every tab and is no longer a slot's reward to go for. Right-click it again to bring it back.
 - Click a battleground vendor's card on the Paths tab to close the window and open the world map at the vendor,
   with the game's own pin on the spot.
-- The Paths list can be shown as a grid of icons (the List and Icons buttons above it), and each of its three
+- The Paths list can be shown as a grid of icons (the two small buttons above it), and each of its three
   parts folds with a click on its title. A slot nothing can better, a rank you have reached and a battleground
   you are Exalted with get a tick.
 - Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and

@@ -3033,23 +3033,49 @@ do
     end
 
     -- The two views of the list, above it: rows with labels, or the icon grid.
+    -- Each button is a small drawing: three rows for the list, four squares
+    -- for the grid. The drawing and the frame of the view in use are gold.
     local views = {}
     local function markViews()
       local icons = settings().pathsIcons == true
       for _, button in ipairs(views) do
-        if button.icons == icons then tint(button.text, GOLD) else button.text:SetTextColor(0.6, 0.56, 0.5) end
+        local on = button.icons == icons
+        for _, mark in ipairs(button.marks) do
+          if on then fill(mark, 1, 0.82, 0, 1) else fill(mark, 0.6, 0.56, 0.5, 1) end
+        end
+        for _, edge in ipairs(button.edges) do
+          if on then fill(edge, 1, 0.82, 0, 0.9) else fill(edge, EDGE[1], EDGE[2], EDGE[3], EDGE[4] or 1) end
+        end
       end
     end
-    for index, spec in ipairs({ { "List", false, "Rows with names and statuses." }, { "Icons", true, "A grid of icons; hover one for its name." } }) do
+    for index, spec in ipairs({ { "List view", false, "Rows with names and statuses." }, { "Icon view", true, "A grid of icons; hover one for its name." } }) do
       local button = CreateFrame("Button", nil, page)
-      button:SetSize(58, 18)
-      button:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * 62, 0)
-      box(button, 0.12, 0.09, 0.06, 0.9, EDGE)
+      button:SetSize(26, 20)
+      button:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * 30, 0)
+      local _, edges = box(button, 0.12, 0.09, 0.06, 0.9, EDGE)
+      button.edges = edges
       local glow = button:CreateTexture(nil, "HIGHLIGHT")
       glow:SetAllPoints(button)
       fill(glow, 1, 0.82, 0, 0.1)
-      button.text = label(button, "tiny", spec[1])
-      button.text:SetPoint("CENTER", button, "CENTER", 0, 0)
+      button.marks = {}
+      local function mark(x, y, wide, high)
+        local texture = button:CreateTexture(nil, "ARTWORK")
+        texture:SetSize(wide, high)
+        texture:SetPoint("TOPLEFT", button, "TOPLEFT", x, -y)
+        button.marks[#button.marks + 1] = texture
+      end
+      if spec[2] then
+        -- Four squares.
+        for row = 0, 1 do
+          for column = 0, 1 do mark(7 + column * 7, 4 + row * 7, 5, 5) end
+        end
+      else
+        -- Three rows: a dot and a line each.
+        for row = 0, 2 do
+          mark(6, 4 + row * 5, 2, 2)
+          mark(10, 4 + row * 5, 10, 2)
+        end
+      end
       button.icons = spec[2]
       button.tip, button.tipMore = spec[1], spec[3]
       button:SetScript("OnEnter", showTip)

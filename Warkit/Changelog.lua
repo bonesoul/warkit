@@ -14,7 +14,7 @@ WarkitChangelog = {
           "The step to take now has a white frame in every column of a Paths tree: the first step not done yet, or the vendor when everything is ready.",
           "Right-click a reward on the Paths tab when you are not interested in it. It fades, moves to the end, shows \"Skipped\" on every tab and is no longer a slot's reward to go for. Right-click it again to bring it back.",
           "Click a battleground vendor's card on the Paths tab to close the window and open the world map at the vendor, with the game's own pin on the spot.",
-          "The Paths list can be shown as a grid of icons (the List and Icons buttons above it), and each of its three parts folds with a click on its title. A slot nothing can better, a rank you have reached and a battleground you are Exalted with get a tick.",
+          "The Paths list can be shown as a grid of icons (the two small buttons above it), and each of its three parts folds with a click on its title. A slot nothing can better, a rank you have reached and a battleground you are Exalted with get a tick.",
           "Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and which one is closest, and a zoom slider that shrinks the tree down to half its size so more of it fits.",
           "Honor and marks on the Paths cards read as \"5,206 / 11,650 Honor\" with what is still to go under it.",
           "The Paths list has the four battlegrounds too: pick one to see the gear its vendor sells and its quests give that your character can use, each with its steps. On top is your standing with the battleground's faction. A vendor sells the same piece for several level ranges; only the best one you can use is shown.",
