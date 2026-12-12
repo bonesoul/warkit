@@ -978,8 +978,8 @@ local TILE_HEIGHT, TILE_GAP = 104, 14
 local SECTION_GAP = 10
 local CLOSEST_ROWS = 11
 
-local TAB_ORDER = { "gear", "all", "rank", "rep", "guide", "settings" }
-local TAB_TITLES = { gear = "Gear", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", settings = "Settings" }
+local TAB_ORDER = { "gear", "all", "rank", "rep", "guide", "changes", "settings" }
+local TAB_TITLES = { gear = "Gear", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", changes = "Changelog", settings = "Settings" }
 local TAB_ICONS = {
   gear = "Interface\\Icons\\INV_Chest_Plate16",
   all = "Interface\\Icons\\INV_Misc_Bag_10",
@@ -987,6 +987,7 @@ local TAB_ICONS = {
   rep = "Interface\\Icons\\INV_Misc_Note_01",
   guide = "Interface\\Icons\\INV_Misc_Book_09",
   settings = "Interface\\Icons\\INV_Misc_Gear_01",
+  changes = "Interface\\Icons\\INV_Misc_Book_09",
 }
 
 local window
@@ -1881,13 +1882,14 @@ local function buildGuidePage(page)
     { "All Gear", "every reward that beats what you wear" },
     { "Honor & Rank", "your rank, its rewards and the ladder" },
     { "Reputation", "the four battleground factions" },
+    { "Changelog", "what changed in each version" },
     { "Settings", "the minimap button and saving your data" },
   }) do
     local row = statRow(left, PANE_WIDTH, index, spec[1])
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 5 * STAT_ROW_HEIGHT + SECTION_GAP
+  y = y + 6 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Picking a Reward")
   paragraph(left, y + 2, "Click a slot or a reward to see its price, what you still need and where it comes from. "
@@ -1924,6 +1926,118 @@ local function buildGuidePage(page)
   paragraph(right, y + 2, "Reward lists come from AllTheThings; item facts, gold prices and required standings from the game's own tables"
     .. (type(data) == "table" and data.build and (", build " .. tostring(data.build)) or "")
     .. ". Prices can change with a game update: the vendor is the final word.")
+
+  return { refresh = function() end }
+end
+
+-- Changelog page ----------------------------------------------------------
+
+-- The versions of WarkitChangelog (Changelog.lua, written from CHANGELOG.md),
+-- newest first. Empty when the file is missing or not as expected.
+local function changelog()
+  local out = {}
+  if type(WarkitChangelog) ~= "table" then return out end
+  for _, entry in ipairs(WarkitChangelog) do
+    if type(entry) == "table" and type(entry.version) == "string" and type(entry.groups) == "table" then
+      out[#out + 1] = entry
+    end
+  end
+  return out
+end
+
+-- The game reads "|" as the start of a color or link code.
+local function plainText(text)
+  return (tostring(text):gsub("|", "||"))
+end
+
+local function versionTitle(entry)
+  if entry.version == "Unreleased" then return "Next Version", "not released yet" end
+  return "Version " .. plainText(entry.version), type(entry.date) == "string" and plainText(entry.date) or nil
+end
+
+-- Fills a pane under depth `top` with the entries of the given versions in a
+-- scrolling list: a header bar per version (when `titled`), a gold line per
+-- group and one wrapped line per entry.
+local function changeList(pane, top, name, versions, titled)
+  local scroll = scrollPane(pane, name)
+  scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -top)
+  scroll:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(PANE_WIDTH, 1)
+  scroll:SetScrollChild(content)
+
+  local textWidth = PANE_WIDTH - 12 - 16 - 12
+  local y = 0
+  for _, entry in ipairs(versions) do
+    if titled then
+      if y > 0 then y = y + SECTION_GAP end
+      local title, note = versionTitle(entry)
+      local bar = headerBar(content, PANE_WIDTH, title)
+      bar:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+      if note then bar.note:SetText(note) end
+      y = y + HEADER_HEIGHT + 2
+    end
+    local band = 0
+    for _, group in ipairs(entry.groups) do
+      if type(group) == "table" and type(group.items) == "table" then
+        if type(group.title) == "string" then
+          local heading = label(content, "gold", plainText(group.title))
+          heading:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -y - 8)
+          y = y + 30
+        end
+        for _, item in ipairs(group.items) do
+          if type(item) == "string" then
+            band = band + 1
+            local row = CreateFrame("Frame", nil, content)
+            local text = label(row, "mid", plainText(item))
+            text:SetWidth(textWidth)
+            text:SetJustifyH("LEFT")
+            if text.SetSpacing then text:SetSpacing(3) end
+            -- The height the wrapped text takes; a guess from its length
+            -- when the client does not say.
+            local measured, height = pcall(text.GetStringHeight, text)
+            if not measured or type(height) ~= "number" or height < 10 then
+              height = math.ceil(#item * 6.6 / textWidth) * 16
+            end
+            local rowHeight = math.max(STAT_ROW_HEIGHT, math.ceil(height) + 12)
+            row:SetSize(PANE_WIDTH, rowHeight)
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            if band % 2 == 1 then stripe(row) end
+            local dot = label(row, "goldSmall", "\226\128\162")
+            dot:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -6)
+            text:SetPoint("TOPLEFT", row, "TOPLEFT", 28, -6)
+            y = y + rowHeight
+          end
+        end
+      end
+    end
+  end
+  content:SetHeight(math.max(1, y + 8))
+  return scroll
+end
+
+local function buildChangelogPage(page)
+  local left, right = panes(page, 0, true)
+  local versions = changelog()
+
+  local newest = versions[1]
+  local title, note = "Latest Changes", nil
+  if newest then title, note = versionTitle(newest) end
+  local _, y = headerAt(left, 0, title, note)
+  if newest then
+    changeList(left, y, "WarkitChangesNew", { newest }, false)
+  else
+    paragraph(left, y + 2, "The list of changes is missing from this copy of Warkit.")
+  end
+
+  local earlier = {}
+  for index = 2, #versions do earlier[#earlier + 1] = versions[index] end
+  if #earlier > 0 then
+    changeList(right, 0, "WarkitChangesEarlier", earlier, true)
+  else
+    local _, depth = headerAt(right, 0, "Earlier Versions")
+    paragraph(right, depth + 2, "There are no earlier versions.")
+  end
 
   return { refresh = function() end }
 end
@@ -2273,7 +2387,7 @@ local function build()
 
   -- The pages, one per side tab.
   local builders = { gear = buildGearPage, all = buildAllPage, rank = buildRankPage, rep = buildRepPage,
-    guide = buildGuidePage, settings = buildSettingsPage }
+    guide = buildGuidePage, changes = buildChangelogPage, settings = buildSettingsPage }
   for _, key in ipairs(TAB_ORDER) do
     local frame = CreateFrame("Frame", nil, window)
     frame:SetSize(BODY_WIDTH, BODY_HEIGHT)

@@ -62,6 +62,7 @@ Any other script can read the file too: it is plain, flat Lua.
     with what each gives and how much of your gear needs it.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Guide**: what the statuses mean.
+  - **Changelog**: what changed in each version.
   - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
@@ -156,8 +157,10 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
 ## Repository layout
 
 - `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the scanner that saves your data
-  (`Warkit.lua`), the reward data (`Data.lua`) and the window (`UI.lua`).
+  (`Warkit.lua`), the reward data (`Data.lua`), the list of changes (`Changelog.lua`) and the window (`UI.lua`).
+- `CHANGELOG.md`: what changed in each version.
 - `tools/builddata/`: the Go program that writes `Data.lua`.
+- `tools/buildchangelog/`: the Go program that writes `Changelog.lua` from `CHANGELOG.md`.
 - `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
 - `.github/workflows/release.yml`: the release build.
 - `.github/workflows/update-data.yml`: regenerates the reward data.
@@ -168,9 +171,18 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`) on every 
 
 1. Bump `## Version:` in `Warkit/Warkit.toc` (and `VERSION` in the `.lua`) on
    `develop`.
-2. Merge `develop` into `master` and push.
-3. CI builds the zip, creates the `v<version>` GitHub release with the zip attached, and uploads the same
-   file to CurseForge (needs the `CF_API_TOKEN` repository secret and `## X-Curse-Project-ID:` in the `.toc`).
+2. In `CHANGELOG.md`, rename `## Unreleased` to `## <version> - <date>`, then run `go run .` in
+   `tools/buildchangelog` and commit the new `Warkit/Changelog.lua`.
+3. Merge `develop` into `master` and push.
+4. CI builds the zip, creates the `v<version>` GitHub release with the zip attached and that version's part of
+   `CHANGELOG.md` as its notes, and uploads the same file to CurseForge (needs the `CF_API_TOKEN` repository
+   secret and `## X-Curse-Project-ID:` in the `.toc`).
+
+## Changelog
+
+`CHANGELOG.md` lists what changed in each version, newest first. Add a line under `## Unreleased` with every
+change a player can notice, then run `go run .` in `tools/buildchangelog`: it writes `Warkit/Changelog.lua`,
+which the window's Changelog tab shows.
 
 If the version tag already exists, the run is skipped. No zip is committed to the repository.
 

@@ -69,8 +69,11 @@ jobs:
       - name: Build zip
         if: steps.meta.outputs.skip == 'false'
         run: |
+          # The in-game changelog is written again from CHANGELOG.md, so the zip
+          # never carries an older copy than the file.
+          (cd tools/buildchangelog && go run .)
           mkdir -p "dist/$ADDON"
-          cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" "$ADDON/Data.lua" "$ADDON/UI.lua" "$ADDON/icon.tga" "$ADDON/wood.tga" README.md "dist/$ADDON/"
+          cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" "$ADDON/Data.lua" "$ADDON/Changelog.lua" "$ADDON/UI.lua" "$ADDON/icon.tga" "$ADDON/wood.tga" README.md CHANGELOG.md "dist/$ADDON/"
           if [ -f LICENSE ]; then cp LICENSE "dist/$ADDON/"; fi
           (cd dist && zip -r "$ADDON-${{ steps.meta.outputs.version }}.zip" "$ADDON")
           unzip -l "${{ steps.meta.outputs.zip }}"
@@ -87,10 +90,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The release notes are this version's part of CHANGELOG.md; without
+          # one, GitHub writes them from the commits.
+          if (cd tools/buildchangelog && go run . -notes "${{ steps.meta.outputs.version }}") > release-notes.md; then
+            notes=(--notes-file release-notes.md)
+          else
+            echo "::warning::CHANGELOG.md has no entries for ${{ steps.meta.outputs.version }} - using generated notes."
+            notes=(--generate-notes)
+          fi
           gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.meta.outputs.zip }}" \
             --target "$GITHUB_SHA" \
             --title "${{ steps.meta.outputs.tag }}" \
-            --generate-notes
+            "${notes[@]}"
 
       # Needs: repo secret CF_API_TOKEN (https://legacy.curseforge.com/account/api-tokens)
       # and "## X-Curse-Project-ID: <id>" in the TOC. Skipped when either is missing.
