@@ -16,7 +16,6 @@ WarkitChangelog = {
           "Settings tab: the minimap button, saving your data now, and putting the window back in the middle of the screen.",
           "Changelog tab: this list, in game.",
           "Guide tab: what the statuses mean, where rewards come from, and the commands.",
-          "/warkit side alliance, /warkit side horde and /warkit side off show the window as the other faction sees it. The choice is never saved.",
         },
       },
       {

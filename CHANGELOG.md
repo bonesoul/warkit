@@ -14,8 +14,6 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   screen.
 - Changelog tab: this list, in game.
 - Guide tab: what the statuses mean, where rewards come from, and the commands.
-- `/warkit side alliance`, `/warkit side horde` and `/warkit side off` show the window as the other faction sees
-  it. The choice is never saved.
 
 ### Changed
 

@@ -103,16 +103,12 @@ local QUALITY_COLORS = { [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [
 -- What the character has
 ------------------------------------------------------------------------------
 
--- "Horde" or "Alliance" while the panel is previewed as that side
--- (/warkit side); nil otherwise. Never saved.
-local previewSide = nil
-
 local function readState()
   local state = { marks = {}, standings = {}, equipped = {} }
 
   local _, classToken = api(nil, "UnitClass", "player")
   state.class = classToken
-  local side = previewSide or api(nil, "UnitFactionGroup", "player")
+  local side = api(nil, "UnitFactionGroup", "player")
   state.side = side == "Horde" and "H" or side == "Alliance" and "A" or nil
   state.level = tonumber((api(nil, "UnitLevel", "player"))) or 60
   state.gold = tonumber((api(nil, "GetMoney"))) or 0
@@ -2440,16 +2436,6 @@ function Warkit_ToggleWindow()
   else
     window:Show()
   end
-end
-
--- Shows the window as the given side ("horde" or "alliance"), or as the
--- character's own side again with anything else. For checking the look only.
-function Warkit_PreviewSide(name)
-  name = type(name) == "string" and name:lower() or ""
-  previewSide = name == "horde" and "Horde" or name == "alliance" and "Alliance" or nil
-  say(previewSide and ("showing the window as " .. previewSide .. ". /warkit side off ends it.") or "showing the window as your own side.")
-  if not window then Warkit_ToggleWindow() return end
-  if not window:IsShown() then window:Show() else pcall(refresh) end
 end
 
 ------------------------------------------------------------------------------
