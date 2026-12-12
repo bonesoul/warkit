@@ -3,3 +3,6 @@ dist/
 
 # downloads kept by tools/builddata -cache
 tools/builddata/.cache/
+
+# notes the assistants working on this repository leave for each other
+conversations/
