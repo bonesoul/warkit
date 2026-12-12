@@ -153,7 +153,7 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
 
 ## Repository layout
 
-- `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the exporter
+- `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the scanner that saves your data
   (`Warkit.lua`), the reward data (`Data.lua`) and the window (`UI.lua`).
 - `tools/builddata/`: the Go program that writes `Data.lua`.
 - `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
