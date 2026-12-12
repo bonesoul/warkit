@@ -1857,8 +1857,10 @@ func run(out string, report bool) error {
 	case err != nil:
 		stop("the data file being replaced cannot be read, so no price can be compared with the old one: %v", err)
 	default:
-		before, unread := oldItems(string(old))
+		before, unread, whole := oldItems(string(old))
 		switch {
+		case !whole:
+			stop("the data file being replaced ends, or starts another table, before its items table is closed, after %d items: it may be cut off, and its prices cannot be compared with the new ones", len(before))
 		case len(unread) > 0:
 			stop("the data file being replaced has %d lines in its items table that this program cannot read, the first being %q: its prices cannot be compared with the new ones", len(unread), unread[0])
 		case len(before) == 0:
@@ -2314,13 +2316,19 @@ var (
 // unread holds the lines of that table that are no item this program can
 // read whole, cut short: a file in another layout, or with a price written
 // in a way this program does not know, must not pass for a file whose items
-// all kept their prices.
-func oldItems(text string) (items map[int]*oldItem, unread []string) {
+// all kept their prices. whole is false when the file ends, or another table
+// starts, before the items table is closed: a file cut off in the middle
+// would otherwise pass with the items it still has.
+func oldItems(text string) (items map[int]*oldItem, unread []string, whole bool) {
 	items = map[int]*oldItem{}
 	section := ""
+	whole = true
 	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
 		line := strings.TrimSpace(raw)
 		if m := oldSectionRe.FindStringSubmatch(line); m != nil {
+			if section == "items" {
+				whole = false
+			}
 			section = m[1]
 			continue
 		}
@@ -2341,7 +2349,10 @@ func oldItems(text string) (items map[int]*oldItem, unread []string) {
 		}
 		items[id] = it
 	}
-	return items, unread
+	if section == "items" {
+		whole = false
+	}
+	return items, unread, whole
 }
 
 // oldEntry reads one line of the items table, or returns nil.

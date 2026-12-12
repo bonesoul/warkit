@@ -118,7 +118,8 @@ commits nothing. These are problems:
   right, run once with `-allow-lost` and the item's id (several with commas). An amount that changes is a
   warning with both prices.
 - A data file to replace that is there and cannot be read, or whose items table holds a line this program
-  cannot read whole: an item on several lines, a price that is no number, a field written twice. Blanks may
+  cannot read whole (an item on several lines, a price that is no number, a field written twice), or that ends
+  before its items table is closed, as a file cut off while it was written would. Blanks may
   be written in any way. The report says how many items of the old file were read, how many have a price and
   how many are upgrades. With no file there, the run goes on and says that no price was compared.
 - An epic piece without its rare piece or its seal.
