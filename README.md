@@ -11,7 +11,7 @@ It saves what you spend to get PvP gear, and what you already have:
 - **Honor**: Honor Points, honorable kills (session, yesterday, lifetime) and everything else the client's
   honor calls return.
 - **Reputation**: every faction, including the battleground factions (Frostwolf Clan, The Defilers, Warsong
-  Outriders, Darkspear Raiders) and WoW Forever's custom factions.
+  Outriders, Darkspear Raiders) and WoW Forever's own factions.
 - **Marks of Honor**: counts in your bags and bank.
 - **Currencies**: every entry of the currency window.
 - **Equipped gear**: the item in every slot, with item level, quality and enchant/gem data.
@@ -24,7 +24,7 @@ gearing page from it:
 
 - what you can buy right now, ranked by how big an upgrade it is;
 - the next purchase and a saving plan: the honor, marks per battleground and reputation still missing;
-- where to farm it fastest on your server;
+- where to farm it fastest;
 - your equipped item next to the best PvP option for each slot, and a sortable table of all PvP gear.
 
 Warkit changes nothing in the game. It reads your character's data, shows it in its own window and saves the
@@ -138,7 +138,7 @@ shipped in the zip. Nothing is fetched while you play.
 
 AllTheThings has the honor vendor prices for one side only; the other side's pieces take the price of their
 counterpart in the same slot and are marked `mirrored`. Every price is checked against the client's own cost
-table. Prices can be changed by the server at any time, so the vendor is the final word.
+table. Prices can change with a game update, so the vendor is the final word.
 
 To regenerate the file (Go 1.22 or later):
 

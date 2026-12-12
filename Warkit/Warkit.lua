@@ -150,7 +150,7 @@ local OTHER_APIS = {
 
 -- Returns honor (named fields), honor_raw (untouched returns), api_available.
 -- The named fields assume the Classic Era meaning of each return; honor_raw
--- holds the truth if this server reports something else.
+-- holds the truth if the game reports something else.
 local function scanHonor()
   local honor, raw, available = {}, {}, {}
 

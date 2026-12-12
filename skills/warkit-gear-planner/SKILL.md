@@ -21,14 +21,22 @@ The addon writes `WTF\Account\<ACCOUNT>\SavedVariables\Warkit.lua` inside the Wo
 
 ## 2. Parse it
 - The file is a Lua table assignment. Parse it with a small script (convert to JSON). **Inspect the structure first**: the top level is keyed by character, and the layout can change between addon versions, so iterate entries instead of hard-coding keys.
-- Read per character: name, class, level, faction, the update time, honor (current points, cap, kills), marks of honor per battleground (bags + bank), reputations (name, standing, bar values), currencies, PvP rank if the server uses ranks, and the `api_available` flags, which show what this client supports.
+- Read per character: name, class, level, faction, the update time, honor (current points, cap, kills), marks of honor per battleground (bags + bank), reputations (name, standing, bar values), currencies, PvP rank if the game version has ranks, and the `api_available` flags, which show what this client supports.
 - If a field is missing because the client doesn't support it, say so on the Page; never guess it.
 
 ## 3. Build the PvP gear catalogue
-- Use a database for the user's game client/server (for private or custom servers, its own database site first). If a site the user can't open is blocked in their country, don't link it.
+Data sources, in the order to try them:
+- **The addon's own reward list**: `Interface\AddOns\Warkit\Data.lua` next to the addon (also `Warkit/Data.lua` in https://github.com/bonesoul/warkit). It is a Lua table, `WarkitData`, with `items` (name, quality, item level, inventory type, classes, armor, side, source, honor, marks, gold in copper, PvP rank, faction and standing), `vendors` (name, side, map position) and `quests`. Its header comment explains every field. Start here: it already covers honor vendors, battleground reputation vendors and battleground quest rewards for both sides.
+- **The saved file** (step 1) for what the character holds and wears. The in-game panel (`/warkit show`) shows the same plan, so a screenshot of it is a quick cross-check.
+- **AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings, MIT): item lists, sides, classes, honor and mark costs, quests. The addon's list is built from it.
+- **The game client tables on wago.tools** (https://wago.tools/db2, the WoW Forever build): item facts, stats, gold prices, required standings, icons.
+- **A database site for the user's game version** for anything still missing, such as stats text and farming notes.
+
+Rules:
+- Use the addon's list as given; items marked `mirrored` or `unchecked` there have a price that was not confirmed, so say so. If a site the user can't open is blocked in their country, don't link it.
 - Cover every PvP vendor source for the character's class and faction: honor gear, battleground reputation rewards, and mark-cost items, across all slots the class can use.
 - Record each item's name, id, slot, armor type, item level, key stats, full cost (honor, marks by type, gold), requirements (reputation standing, rank), vendor, and icon.
-- Mark anything you couldn't confirm for this server as **unverified**. Never invent costs, stats or requirements.
+- Mark anything you couldn't confirm for this game version as **unverified**. Never invent costs, stats or requirements.
 - Save it as a JSON file on your box and reuse it next time, refreshing only when asked or when it looks out of date.
 
 ## 4. Work out progress
@@ -37,7 +45,7 @@ The addon writes `WTF\Account\<ACCOUNT>\SavedVariables\Warkit.lua` inside the Wo
 - Recommend the next purchase and a saving plan: total honor still needed, marks needed per battleground, and reputation needed.
 
 ## 5. Where to farm
-Research for the user's server specifically, and cite each source:
+Research for the user's game version and region specifically, and cite each source:
 - Which battleground pays best right now, including weekly bonus or "Call to Arms" rotations with their dates (convert to the user's time zone), daily/weekly PvP quests, and holiday events.
 - Marks per win and per loss, mark turn-in quests, and reputation gain per source.
 - Give numbers only where a source states them, and label estimates as estimates.
