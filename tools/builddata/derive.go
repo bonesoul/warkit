@@ -342,39 +342,6 @@ func twinSides(sparse map[int]row, stock map[int]map[int]bool, factionNames map[
 // sideName is a side in words.
 var sideName = map[string]string{"H": "the Horde", "A": "the Alliance", "": "both sides"}
 
-// ruleVendors returns the vendors the rules of rules.go give an item the
-// client's vendor tables do not list, such as one without an appearance: a
-// battleground's supply officer for a battleground item, and the hall vendor
-// of its kind for a rank reward. officer says whether a hall item is an
-// accessory of a rank. One vendor for each side the item is sold to, the
-// Horde's first.
-func ruleVendors(it *item, officer bool) []int {
-	kind := ""
-	switch {
-	case it.Source == "rep":
-		kind = "bg"
-	case it.Source == "honor" && it.Kind == "mount":
-		kind = "mounts"
-	case it.Source == "honor" && officer:
-		kind = "officer"
-	default:
-		return nil
-	}
-	var out []int
-	for _, side := range []string{"H", "A"} {
-		if it.Side != "" && it.Side != side {
-			continue
-		}
-		for _, v := range pvpVendors {
-			if v.Kind == kind && v.Side == side && (kind != "bg" || v.BG == it.BG) {
-				out = append(out, v.ID)
-				break
-			}
-		}
-	}
-	return out
-}
-
 // minSameSide is how many items of one side, and none of the other, make an
 // unlisted vendor that side's.
 const minSameSide = 5

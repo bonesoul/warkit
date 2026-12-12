@@ -10,8 +10,8 @@
 -- The facts of items the client's item table has no row for: the client's hotfix
 --   rows, from the DBCache file Raidbots collects (https://www.raidbots.com/developers),
 --   and Wowhead's WoW Forever database (https://www.wowhead.com/forever) for the rest.
--- Honor and mark costs, by quality, item level and slot, and the rewards no source
---   lists in a readable place: tools/builddata/rules.go.
+-- Honor and mark costs, the PvP vendors and the Gurubashi Arena's rewards: AllTheThings.
+-- The quest of a battle tabard AllTheThings does not list: Wowhead.
 --
 -- items[id]: name, q quality, ilvl, lvl required level, inv inventory type
 --   (0: not worn, such as a mount or a battle standard),

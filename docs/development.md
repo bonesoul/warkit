@@ -5,26 +5,37 @@
 The window reads `Warkit/Data.lua`, a generated file that is committed to the repository and
 shipped in the zip. Nothing is fetched while you play.
 
-- The battleground quests and their rewards come from
-  [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT License, Copyright (c) AllTheThings WoW
-  Addon). So do the vendor items no client table lists: twenty battleground items sold to both sides, such as
-  consumables and runes, and the five open items below. For everything else AllTheThings is the check: the
-  builder reports each place where it differs from the client tables or lacks what they have.
+- [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT License, Copyright (c) AllTheThings WoW
+  Addon) gives what no client table holds. The builder reads its WoW Forever files (`attFiles` in
+  `rules.go`) on every run, so nothing of the following is kept by hand:
+  - the honor and mark prices (see prices below),
+  - the PvP vendors: who they are, their side, and from their title or their file what they sell
+    ("Officer Accessories Quartermaster", "Mount Vendor", a battleground's supply officer),
+  - the vendor of an item the client's vendor tables do not place,
+  - the items no client table lists: the seals, insignias, battle standards and mounts, twenty battleground
+    items sold to both sides, and the five open items below,
+  - the battleground quests and their rewards,
+  - the Gurubashi Arena's treasure chest and the quest for its trinkets, from the file of Stranglethorn Vale,
+    of which only what AllTheThings marks as PvP is read. The bag the chest's gear comes in is the one thing
+    listed in the chest that is not worn.
+
+  For everything the client tables do hold, AllTheThings is the check: the builder reports each place where
+  it differs from them or lacks what they have.
 - The item list starts from the client tables: the pieces of the Premier sets, everything the vendor tables
-  of the appearance collection say a PvP vendor sells, the seals, insignias and battle standards by their
-  names, the mounts for one side's races at the PvP mounts' level and price, rare and epic gear with a gold
+  of the appearance collection say a PvP vendor sells, rare and epic gear with a gold
   price that needs standing with a battleground's faction, and the battleground items that come in a form for
   each side (see sides below).
 - An item's battleground is that of its vendor, of the faction it needs standing with, or of its twin. Failing
   those, it is the battleground the item's spell is tied to: a spell can require an area, and when the only
   area a used item's spell allows is a battleground, the item belongs there. A spell allowed in a list of
   areas says nothing. The same link is a check on every item that has one, quest rewards included.
-- Honor and mark prices come from a rule in `rules.go`: the price follows an item's quality, item level and
-  slot, and a seal's follows the slot it upgrades. The client's item table marks what is bought for honor
-  (a flag), and its cost table has every price as a row, but no table ties an item to its row, so the rule is
-  kept by hand. A price of the rule that is no row of the cost table is reported and not used. AllTheThings
-  records the price of one side's items: each is compared with the rule, and a difference is reported. An item
-  whose price AllTheThings does not record is marked `mirrored` in the data file.
+- Honor and mark prices are the ones AllTheThings records. It records them for one side's items and the
+  seals. A price follows an item's quality, item level and slot, not its side or class, so an item
+  AllTheThings records no price for takes the price it records for the items of that quality, item level and
+  slot, when it records one and the same for all of them; such an item is marked `mirrored` in the data file.
+  The client is the check: its item table marks what is bought for honor (a flag), and its cost table has
+  every price as a row, though no table ties an item to its row. A wrong price in AllTheThings that is a row
+  of the cost table is not caught by the client; it shows as a changed price against the old data file.
 - The Premier sets come from the client's `ItemSet` table (`sets.go`). A rare set and the epic set it is
   upgraded to carry the same name behind a rank title of their side ("Champion's Battlegear", "Warlord's
   Battlegear"), and the slot pairs the pieces. A set holds six of a class's eight pieces; the wrist and waist
@@ -46,18 +57,17 @@ shipped in the zip. Nothing is fetched while you play.
   opens the name of that side's faction. Where the tables say nothing, AllTheThings' word stands: twenty
   battleground items sold to both sides, such as consumables and runes. Where both speak, the builder reports
   each difference and uses the tables.
-- Which vendor sells an item comes from the same vendor tables. For an item they do not list, the vendor is
-  worked out, not read: an item that needs standing with a battleground's faction is given that faction's
-  supply officer, and failing that `rules.go` decides: a battleground item is sold by the supply officer of
-  its battleground and side, a mount by the hall's mount vendor, an accessory of a rank by the hall's officer
-  accessory vendor. The report counts the three kinds apart. AllTheThings is compared.
+- Which vendor sells an item comes from the same vendor tables. An item they do not list that needs standing
+  with a battleground's faction is given that faction's supply officer. For any other, the vendor is the one
+  AllTheThings lists it under, and failing that the one Wowhead names when it was asked about the item. The
+  report counts these apart. Where the client tables decide, AllTheThings is compared.
 - An item sold to both sides has a vendor on each side and needs standing with that side's faction. The data
   file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own. When
   the item's own row gives a standing and no faction, the factions are the two of its battleground; the
   builder does not wait for AllTheThings to name one.
-- The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
-  battleground. The builder checks the list against the reputation each vendor's stock needs and against
-  AllTheThings. Where a vendor stands comes from the client too: the vendor tables carry a world position, and
+- The client has no row for a vendor creature, so the PvP vendors are AllTheThings': name, side and kind. A
+  run stops when it names no vendor of a kind for a side. The builder checks each vendor's side against the
+  reputation its stock needs. Where a vendor stands comes from the client: the vendor tables carry a world position, and
   `UiMapAssignment` turns it into a place on the zone's map. A vendor the tables do not place keeps
   AllTheThings' position.
 - Items that exist only as a server hotfix have no row in the client's item table. A client keeps the
@@ -75,14 +85,21 @@ shipped in the zip. Nothing is fetched while you play.
   are read from the item feed of [Wowhead's WoW Forever database](https://www.wowhead.com/forever), one
   request per item. That is also where the few items come from that have no row in either. With `-check` the
   builder also reads the rank in each Wowhead tooltip and reports where it differs from the client's table.
-- `tools/builddata/rules.go` holds the few facts no source has in a readable place: the PvP vendors, the
-  honor prices, the rewards of the Gurubashi Arena, the two battle tabard quests and the consumables that
-  are left out.
+- Wowhead's feed also names where an item comes from, when it is one place: a vendor, an item it is found in,
+  a quest. The builder asks it about a worn item that needs standing with a battleground's faction and that
+  neither a client table nor AllTheThings lists, which today are the two battle tabards of the Darkspear
+  Islands: a quest makes the item that quest's reward. When Wowhead names no place for an item the old data
+  file has, the run stops. With `-check` the place Wowhead names is compared for every item it is asked about.
+- `tools/builddata/rules.go` holds no prices, vendors or rewards. What is left there says how to read the
+  sources: which AllTheThings files to read, the item ids of the marks and the faction ids of the
+  battlegrounds, the words that tell a vendor's kind from its title and a seal's slot from its name, which
+  items a line of the client's rank rewards stands for, the areas of the battlegrounds, the ten open items
+  it watches, and the two combat potions that are left out.
 
 What no client table holds is a vendor's stock with its honor and mark prices: the game server sends that
-when the vendor's window opens. The price rule of `rules.go` was fitted to the prices known for this build,
-so a game update can outdate it: the vendor is the final word. The builder's report shows when a price of
-the rule leaves the client's cost table and when AllTheThings records a different one.
+when the vendor's window opens. The prices are the ones AllTheThings' contributors recorded at the vendors,
+so a game update can outdate them until AllTheThings follows: the vendor is the final word. A run stops when
+a recorded price leaves the client's cost table, and reports a price that differs from the old data file's.
 
 A source that cannot be reached stops the run with an error, and the data file stays as it is. The hotfix
 file is the exception, as said above.
@@ -103,14 +120,10 @@ warning: the run goes on, and the report lists it. The report ends with what eac
 A problem stops the run, and the data file stays as it is until a person has looked, so the weekly workflow
 commits nothing. These are problems:
 
-- A row of the client's cost table that `honorCostRows` of `rules.go` lists and that changed: another price,
-  more than honor and marks, or no honor any more. No table says which item uses which cost row, so the
-  prices have to be looked at again, and the list in `rules.go` updated. The message names the items the price
-  rule gives the row's old price, the upgrades that need one of them as their seal, and the other listed rows
-  with that price: any of those items may be the ones. A row that is new or gone is a warning.
-- An honor price of `rules.go` that an item needs and that is no row of the cost table.
-- An item the client flags as bought for honor that no price rule fits, such as an item of a new item level.
-  A price AllTheThings records for it may be the old one, so it is not used.
+- A price AllTheThings records that is no row of the client's cost table.
+- An item the client flags as bought for honor for which AllTheThings records no price, nor one price for
+  the items of its quality, item level and slot, such as an item of a new item level.
+- No vendor of a kind (hall, officer accessories, mounts, battleground) for a side in AllTheThings.
 - An item of an honor vendor with no price at all.
 - An item that loses a part of what it is got for in the data file being replaced: its honor, its gold, one
   kind of mark, or the piece or seal of an upgrade. The message gives the old and the new price whole, and says

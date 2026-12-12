@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -33,6 +34,11 @@ type whItem struct {
 	Faction  int // required faction, 0 for none
 	Standing int // required standing, counted from 0 (Hated) like the client table
 	Rank     int // required PvP rank, 0 for none
+	// Where the feed says the item comes from, when it names one place:
+	Vendor    int // the vendor that sells it
+	Chest     int // the item it is found in
+	Quest     int // the quest it is a reward of
+	QuestName string
 }
 
 type whFeed struct {
@@ -52,6 +58,7 @@ type whFeed struct {
 		Slot struct {
 			ID int `xml:"id,attr"`
 		} `xml:"inventorySlot"`
+		JSON    string `xml:"json"`
 		Tooltip string `xml:"htmlTooltip"`
 		Equip   string `xml:"jsonEquip"`
 	} `xml:"item"`
@@ -90,6 +97,32 @@ func parseWowhead(body []byte) (*whItem, error) {
 		}
 	}
 	out.Buy, out.ReqLvl, out.Faction, out.Standing = equip.Buy, equip.ReqLvl, equip.Faction, equip.Standing
+	// json is the inside of a JSON object too. Its "sourcemore" names where
+	// the item comes from: t says what kind of thing (1 a creature, 3 an
+	// item, 5 a quest), ti is its id, n its name. A list with more than one
+	// entry, or of a kind not known here, names nothing.
+	var more struct {
+		Source     []int `json:"source"` // 5: sold by a vendor
+		Sourcemore []struct {
+			T  int    `json:"t"`
+			TI int    `json:"ti"`
+			N  string `json:"n"`
+		} `json:"sourcemore"`
+	}
+	if text := strings.TrimSpace(feed.Item.JSON); text != "" {
+		if err := json.Unmarshal([]byte("{"+text+"}"), &more); err == nil && len(more.Sourcemore) == 1 {
+			switch from := more.Sourcemore[0]; from.T {
+			case 1:
+				if slices.Contains(more.Source, 5) {
+					out.Vendor = from.TI
+				}
+			case 3:
+				out.Chest = from.TI
+			case 5:
+				out.Quest, out.QuestName = from.TI, from.N
+			}
+		}
+	}
 	if m := whRankRe.FindStringSubmatch(feed.Item.Tooltip); m != nil {
 		out.Rank, _ = strconv.Atoi(m[1])
 	}
