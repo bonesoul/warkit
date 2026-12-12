@@ -26,10 +26,54 @@ var attFiles = []struct {
 	{Path: "zones/eastern kingdoms/1 - stormwind city.lua", NPCs: []int{12781, 12783}},
 }
 
-// The honor vendors, whose stock is checked against the client's own vendor
-// tables: the armor and weapon quartermasters and the officer accessory
-// vendors of both halls, and the two vendors of the Dalaran Underbelly.
-var honorVendors = []int{12792, 12777, 14581, 12782, 12793, 12781, 32333, 32334}
+// The PvP vendors. The client has no row for a vendor creature, so who each
+// one is (name, side, battleground) is kept here; what each one sells is read
+// from the client's vendor tables. Kind says what an item sold there gets:
+//   - hall: an armor or weapon quartermaster of a hall. Its items name no vendor.
+//   - officer: sells for gold in a hall (accessories, mounts). Its items name it.
+//   - bg: a battleground's supply officer. Its items name it.
+//   - other: sells both sides' gear. It says nothing about an item's side.
+//
+// Where two vendors of a side sell the same, the first in the list is named.
+// The list is checked on every run: against the reputation its stock needs
+// and against the names and sides in AllTheThings.
+var pvpVendors = []struct {
+	ID               int
+	Name, Side, Kind string
+	BG               string
+}{
+	{12792, "Lady Palanseer", "H", "hall", ""},
+	{14581, "Sergeant Thunderhorn", "H", "hall", ""},
+	{12793, "Brave Stonehide", "H", "officer", ""},
+	{12796, "Raider Bork", "H", "officer", ""},
+	{12777, "Captain Dirgehammer", "A", "hall", ""},
+	{12782, "Captain O'Neal", "A", "hall", ""},
+	{12781, "Master Sergeant Biggins", "A", "officer", ""},
+	{12783, "Lieutenant Karter", "A", "officer", ""},
+	{13218, "Grunnda Wolfheart", "H", "bg", "AV"},
+	{13219, "Jekyll Flandring", "H", "bg", "AV"},
+	{13216, "Gaelden Hammersmith", "A", "bg", "AV"},
+	{13217, "Thanthaldis Snowgleam", "A", "bg", "AV"},
+	{15126, "Rutherford Twing", "H", "bg", "AB"},
+	{15127, "Samuel Hawke", "A", "bg", "AB"},
+	{14754, "Kelm Hargunth", "H", "bg", "WSG"},
+	{14753, "Illiyana Moonblaze", "A", "bg", "WSG"},
+	{263570, "Creeg Bothunk", "H", "bg", "DI"},
+	{263569, "Bryanna Embreeze", "A", "bg", "DI"},
+	// The Dalaran Underbelly: they sell the gear of both sides.
+	{32333, "\"Dapper\" Danik Blackshaft", "", "other", ""},
+	{32334, "Nixi Fireclaw", "", "other", ""},
+}
+
+// The two factions every side's battleground factions belong to, in the
+// client's Faction table: Alliance Forces and Horde Forces.
+var sideFactions = map[int]string{891: "A", 892: "H"}
+
+// Race bits of the client's AllowableRace mask that tell the sides apart.
+const (
+	raceHuman = 1
+	raceOrc   = 2
+)
 
 // Items the vendors above sell that are left out: the window plans gear and
 // rank rewards that are kept, not consumables that are used up.
