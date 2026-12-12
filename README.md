@@ -6,18 +6,26 @@
 
 <p align="center">
   <b>Know your next PvP upgrade, and every step to it, without leaving the game.</b><br>
-  A PvP gear planner for WoW Forever.
+  A PvP gear planner for WoW Forever, made for you and for your AI assistant:<br>
+  GrokBot, Claude Duet, ChatGPT dots and others read what it saves and plan your gearing.
 </p>
 
 <p align="center">
+  <a href="https://www.curseforge.com/wow/addons/warkit-forever"><img src="https://img.shields.io/curseforge/dt/1868602?label=CurseForge%20downloads&color=f16436" alt="CurseForge downloads"></a>
   <a href="https://github.com/bonesoul/warkit/releases/latest"><img src="https://img.shields.io/github/v/release/bonesoul/warkit?label=latest%20release&color=d9a520" alt="Latest release"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/bonesoul/warkit/releases/latest"><b>Download</b></a> ·
+  Brought to you by <a href="https://wowtrack.gg/"><b>wowtrack.gg</b></a>
+</p>
+
+<p align="center">
+  <a href="https://www.curseforge.com/wow/addons/warkit-forever"><b>Get it on CurseForge</b></a> ·
+  <a href="https://github.com/bonesoul/warkit/releases/latest">Download the zip</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#install">Install</a> ·
   <a href="#commands">Commands</a> ·
+  <a href="#use-it-with-your-ai-assistant">Assistants</a> ·
   <a href="#questions">Questions</a>
 </p>
 
@@ -35,6 +43,11 @@ Warkit does it inside the game. Type `/warkit` and it answers three questions fo
 - **What does it take?** The steps to each reward in order, with how far you are on every one of them.
 - **Where do I go?** The vendor's zone and coordinates, and a pin on your map.
 
+**It is made for AI assistants too.** Warkit saves your PvP progress, gear and bags to a plain file. Assistants
+such as GrokBot, Claude Duet and ChatGPT dots read it and make your gearing plan: what to buy now, what to save
+for and where to farm it. The skill file that tells them how is in this repository; see
+[Use it with your AI assistant](#use-it-with-your-ai-assistant).
+
 ## Features
 
 - **Every upgrade as a path.** Pick a gear slot and see its upgrades as a tree: what you wear on top, each reward
@@ -50,6 +63,9 @@ Warkit does it inside the game. Type `/warkit` and it answers three questions fo
   unlocks.
 - **Your PvP progress on one page.** Rank and Rank Points, honor, Marks of Honor and your standing with the four
   battleground factions.
+- **Ready for your AI assistant.** Your progress, gear and bags are saved to a plain file on their own, and a
+  ready-made skill file tells GrokBot, Claude Duet, ChatGPT dots or any other assistant how to turn it into a
+  gearing plan.
 - **Made to be read.** Zoom the tree up to three times its size and drag it around, switch to a plain list, skip
   the rewards you do not want, resize or maximise the window.
 - **Safe and light.** Warkit only reads. It never buys, equips or moves anything, and it fetches nothing while
@@ -118,6 +134,11 @@ Taken in game on a level 60 Horde rogue. Click a picture to see it in full size.
 
 ## Install
 
+With the CurseForge app: install [Warkit](https://www.curseforge.com/wow/addons/warkit-forever), restart the game
+and type `/warkit`.
+
+By hand:
+
 1. Download `Warkit-<version>.zip` from the [latest release](https://github.com/bonesoul/warkit/releases/latest).
 2. Unzip it and copy the `Warkit` folder into `Interface\AddOns` in the game folder.
 3. Restart the game. A `/reload` does not pick up a newly added addon.
@@ -162,22 +183,40 @@ from the WoW Forever client tables. Prices can change with a game update, so the
 **Does it go online?**
 No. Nothing is fetched while you play.
 
-## Your data, for assistants and scripts
+## Use it with your AI assistant
 
-Warkit also saves your PvP progress to a plain file, so tools outside the game can read it: honor, PvP rank,
-every reputation, Marks of Honor, currencies, equipped gear and bag contents.
+Warkit is made to be used with an AI assistant as much as on its own. It saves your PvP progress to a plain
+file: honor, PvP rank, every reputation, Marks of Honor, currencies, equipped gear and bag contents. It updates
+the data by itself when you log in or out, when you open the window, and a moment after your honor, rank,
+reputation, bags or gear change.
 
-The file was first written for GrokBot, the author's assistant bot, which builds a PvP gearing page from it. The
-instructions it follows are in [skills/warkit-gear-planner/SKILL.md](skills/warkit-gear-planner/SKILL.md). Hand
-that file to your own assistant and ask it for your PvP gearing page.
+Assistants such as **GrokBot**, **Claude Duet** and **ChatGPT dots** read that file and make your PvP gearing
+plan:
 
-Where the file is and what is in it: [docs/saved-file.md](docs/saved-file.md).
+- what you can buy right now, ranked by how big an upgrade it is;
+- the next purchase and a saving plan: the honor, marks and reputation still missing;
+- where to farm it fastest.
+
+To set it up:
+
+1. Hand [skills/warkit-gear-planner/SKILL.md](skills/warkit-gear-planner/SKILL.md) to your assistant. It is the
+   skill file that tells the assistant where the saved file is and how to read it.
+2. Ask it for your PvP gearing page.
+3. Ask again after you have played. It updates the same page and tells you what changed.
+
+The file was first written for GrokBot, the author's assistant bot. Any other script can read it too: it is
+plain, flat Lua. Where the file is and what is in it: [docs/saved-file.md](docs/saved-file.md).
 
 ## Feedback
 
 Found a wrong price or a missing reward? [Open an issue](https://github.com/bonesoul/warkit/issues).
 
 If Warkit saved you a spreadsheet, a star on this repository helps other players find it.
+
+## Brought to you by wowtrack.gg
+
+Warkit is brought to you by [wowtrack.gg](https://wowtrack.gg/), the author's PvP and PvE tracker, tools and
+guides.
 
 ## Credits
 
