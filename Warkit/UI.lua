@@ -222,11 +222,96 @@ local function number(value)
   return out
 end
 
+------------------------------------------------------------------------------
+-- Small pictures inside a line of text: the game's own icons for honor, Marks
+-- of Honor, coins, Rank Points, rank badges and quests. Where the client has
+-- no art for one, a word stands in its place.
+------------------------------------------------------------------------------
+
+local TEXT_ICON = 14
+local COIN_ART = "Interface\\MoneyFrame\\UI-"
+
+local function hasAtlas(name)
+  return type(api("C_Texture", "GetAtlasInfo", name)) == "table"
+end
+
+-- An icon file (a path or a file id) as a picture in text, "" without one.
+-- trim cuts the dark edge that square item icons carry.
+local function picture(file, size, trim)
+  if (type(file) ~= "number" or file <= 0) and (type(file) ~= "string" or file == "") then return "" end
+  size = size or TEXT_ICON
+  return "|T" .. file .. ":" .. size .. ":" .. size .. ":0:0" .. (trim and ":64:64:5:59:5:59" or "") .. "|t"
+end
+
+-- A piece of the game's atlas as a picture in text, "" when the client lacks it.
+local function atlasPicture(name, height, width)
+  if not hasAtlas(name) then return "" end
+  height = height or TEXT_ICON
+  return "|A:" .. name .. ":" .. height .. ":" .. (width or height) .. "|a"
+end
+
+local function currencyIcon(id)
+  local info = api("C_CurrencyInfo", "GetCurrencyInfo", id)
+  return type(info) == "table" and info.iconFileID or nil
+end
+
+local function markIcon(key)
+  local data = WarkitData
+  local id = type(data) == "table" and type(data.marks) == "table" and data.marks[key] or nil
+  if not id then return nil end
+  return api("C_Item", "GetItemIconByID", id) or api(nil, "GetItemIcon", id)
+end
+
+local function honorPicture(size)
+  return picture(currencyIcon(HONOR_CURRENCY_ID), size, true)
+end
+
+local function rankPointsPicture(size)
+  return picture(currencyIcon(PVP_RANK_CURRENCY_ID), size, true)
+end
+
+local function markPicture(key, size)
+  return picture(markIcon(key), size, true)
+end
+
+-- The badge of a rank, a little taller than wide like the art itself.
+local function rankPicture(rank, size)
+  size = size or 16
+  if not rank or rank < 1 then return "" end
+  return atlasPicture("UI-Character-Info-Honor-Icon-" .. rank, size, math.floor(size * 0.86 + 0.5))
+end
+
+local function questPicture(size)
+  return atlasPicture("QuestNormal", size or 16)
+end
+
+-- A picture and the text after it; just the text when there is no picture.
+local function withPicture(image, text)
+  return image ~= "" and (image .. " " .. text) or text
+end
+
+-- "12,000" and the honor icon.
+local function honorText(amount)
+  local image = honorPicture()
+  return number(amount) .. (image ~= "" and (" " .. image) or " honor")
+end
+
+-- "20", the mark's icon and the battleground's short name.
+local function markText(count, key)
+  local image = markPicture(key)
+  return count .. " " .. (image ~= "" and (image .. " " .. key) or (key .. " marks"))
+end
+
+local function coin(name)
+  return "|T" .. COIN_ART .. name .. ":" .. TEXT_ICON .. ":" .. TEXT_ICON .. ":2:0|t"
+end
+
+-- Gold and silver with their coins; copper is left out.
 local function goldText(copper)
   local gold = math.floor(copper / 10000)
   local silver = math.floor((copper % 10000) / 100)
-  if gold > 0 then return number(gold) .. "g" .. (silver > 0 and (" " .. silver .. "s") or "") end
-  return silver .. "s"
+  if gold > 0 then return number(gold) .. coin("GoldIcon") .. (silver > 0 and (" " .. silver .. coin("SilverIcon")) or "") end
+  return silver .. coin("SilverIcon")
 end
 
 -- The quest that rewards an item for this character: some rewards come from
@@ -288,14 +373,15 @@ local function assess(item, data, state)
   end
 
   local parts = {}
-  if total.honor > 0 then parts[#parts + 1] = number(total.honor) .. " honor" end
+  if total.honor > 0 then parts[#parts + 1] = honorText(total.honor) end
   for _, key in ipairs(MARK_ORDER) do
-    if total.marks[key] then parts[#parts + 1] = total.marks[key] .. " " .. key end
+    if total.marks[key] then parts[#parts + 1] = markText(total.marks[key], key) end
   end
   if total.gold > 0 then parts[#parts + 1] = goldText(total.gold) end
   if item.src == "quest" then
     local quest = questOf(item, data, state)
-    parts[#parts + 1] = "quest: " .. (quest and quest.name or tostring(item.quest))
+    local image = questPicture()
+    parts[#parts + 1] = (image ~= "" and (image .. " ") or "quest: ") .. (quest and quest.name or tostring(item.quest))
   end
   if #parts == 0 then parts[#parts + 1] = "price unknown" end
   if item.src == "rep" or item.src == "quest" then
@@ -305,14 +391,14 @@ local function assess(item, data, state)
   local fractions = {}
   if total.honor > 0 then
     fractions[#fractions + 1] = math.min(state.honor, total.honor) / total.honor
-    if total.honor > state.honor then needs[#needs + 1] = number(total.honor - state.honor) .. " honor" end
+    if total.honor > state.honor then needs[#needs + 1] = honorText(total.honor - state.honor) end
   end
   for _, key in ipairs(MARK_ORDER) do
     local want = total.marks[key]
     if want and want > 0 then
       local have = state.marks[key] or 0
       fractions[#fractions + 1] = math.min(have, want) / want
-      if want > have then needs[#needs + 1] = (want - have) .. " " .. key .. " marks" end
+      if want > have then needs[#needs + 1] = markText(want - have, key) end
     end
   end
   if total.gold > 0 then
@@ -321,10 +407,10 @@ local function assess(item, data, state)
   end
   if item.rank and item.rank > 0 then
     if not state.rank then
-      needs[#needs + 1] = "rank " .. item.rank
+      needs[#needs + 1] = withPicture(rankPicture(item.rank), "rank " .. item.rank)
       blocked = true
     elseif state.rank < item.rank then
-      needs[#needs + 1] = "rank " .. item.rank .. " (you: " .. state.rank .. ")"
+      needs[#needs + 1] = withPicture(rankPicture(item.rank), "rank " .. item.rank .. " (you: " .. state.rank .. ")")
       blocked = true
     end
   end
@@ -598,10 +684,6 @@ local function box(frame, r, g, b, a, edge, thickness)
   edges[4]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
   edges[4]:SetWidth(thickness)
   return bg, edges
-end
-
-local function hasAtlas(name)
-  return type(api("C_Texture", "GetAtlasInfo", name)) == "table"
 end
 
 -- Shows one of the game's own atlas pieces on a texture. False when this
@@ -1187,6 +1269,8 @@ end
 -- Tiles on top; the slots on the left; the next upgrade and the closest
 -- upgrades on the right.
 
+local TILE_ICON = 22
+
 local function buildGearPage(page)
   local out = {}
   local data = WarkitData
@@ -1293,10 +1377,10 @@ local function buildGearPage(page)
   out.refresh = function(state, slots, nextList, summary)
     local look = lookOf(state)
 
-    out.tiles[1].count:SetText(number(state.honor or 0))
+    out.tiles[1].count:SetText(withPicture(honorPicture(TILE_ICON), number(state.honor or 0)))
     out.tiles[1].remark:SetText(state.honorMax and state.honorMax > 0 and ("of " .. number(state.honorMax)) or "")
     for index, key in ipairs(MARK_ORDER) do
-      out.tiles[index + 1].count:SetText(tostring(state.marks[key] or 0))
+      out.tiles[index + 1].count:SetText(withPicture(markPicture(key, TILE_ICON), tostring(state.marks[key] or 0)))
     end
 
     local rank = tonumber(state.rank) or 0
@@ -1560,6 +1644,7 @@ local function gearByRank(state)
   return counts
 end
 
+local BADGE = "UI-Character-Info-Honor-Icon-"
 local REWARD_ROWS = 3
 local REWARD_HEIGHT = 30
 
@@ -1622,27 +1707,33 @@ local function buildRankPage(page)
   y = 0
   _, y = headerAt(right, y, "Ranks & Rewards", "your gear" .. DOT .. "points")
   out.ladder = {}
+  local badges = hasAtlas(BADGE .. 1)
   for rank = 0, MAX_RANK do
     local row = listRow(right, PANE_WIDTH, rank + 1)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - rank * ROW_HEIGHT)
-    row.icon:Hide()
+    -- The rank's badge between its number and its name, when the client has
+    -- the badges.
+    row.icon:ClearAllPoints()
+    row.icon:SetSize(16, 19)
+    row.icon:SetPoint("LEFT", row, "LEFT", 22, 0)
+    if not (badges and rank > 0 and setAtlas(row.icon, BADGE .. rank)) then row.icon:Hide() end
     row.number = label(row, "mid", tostring(rank))
-    row.number:SetPoint("RIGHT", row, "LEFT", 26, 0)
+    row.number:SetPoint("RIGHT", row, "LEFT", badges and 19 or 26, 0)
     row.number:SetJustifyH("RIGHT")
     row.label:ClearAllPoints()
-    row.label:SetPoint("LEFT", row, "LEFT", 36, 0)
+    row.label:SetPoint("LEFT", row, "LEFT", badges and 42 or 36, 0)
     row.label:SetWidth(146)
     row.value:SetWidth(50)
     fontSize(row.label, 13)
     fontSize(row.value, 13)
     row.gear = label(row, "small")
-    row.gear:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
-    row.gear:SetWidth(58)
+    row.gear:SetPoint("RIGHT", row.value, "LEFT", -4, 0)
+    row.gear:SetWidth(56)
     oneLine(row.gear)
     row.gear:SetJustifyH("RIGHT")
     row.reward = label(row, "small")
-    row.reward:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
-    row.reward:SetPoint("RIGHT", row.gear, "LEFT", -6, 0)
+    row.reward:SetPoint("LEFT", row.label, "RIGHT", 4, 0)
+    row.reward:SetPoint("RIGHT", row.gear, "LEFT", -4, 0)
     row.reward:SetJustifyH("LEFT")
     tint(row.reward, DIM)
     oneLine(row.reward)
@@ -1664,11 +1755,11 @@ local function buildRankPage(page)
     out.sub:SetText(state.rank and ("Rank " .. rank .. (look.name ~= "" and (DOT .. look.name) or "")) or "The game does not report a rank.")
     if earned and needed and needed > 0 then
       local share = math.max(0, math.min(1, earned / needed))
-      out.points:SetText("Rank Points: |cffffffff" .. number(earned) .. " / " .. number(needed) .. "|r")
+      out.points:SetText(withPicture(rankPointsPicture(), "Rank Points: |cffffffff" .. number(earned) .. " / " .. number(needed) .. "|r"))
       out.bar:SetValue(share)
       out.bar.text:SetText(math.floor(share * 100) .. "% to Rank " .. (rank + 1))
     else
-      out.points:SetText("Rank Points: |cffffffff-|r")
+      out.points:SetText(withPicture(rankPointsPicture(), "Rank Points: |cffffffff-|r"))
       out.bar:SetValue(rank >= MAX_RANK and 1 or 0)
       out.bar.text:SetText(rank >= MAX_RANK and "Highest rank" or "not available")
     end
@@ -1710,10 +1801,13 @@ local function buildRankPage(page)
       if need > rank then locked = locked + amount end
     end
     local base = rank == 0 and 0 or RANK_TOTALS[rank]
-    out.stats.total.value:SetText(base and earned and number(base + earned) or "-")
-    out.stats.next.value:SetText(earned and needed and needed > earned and (number(needed - earned) .. " points") or "-")
+    local pointsImage, honorImage = rankPointsPicture(), honorPicture()
+    out.stats.total.value:SetText(base and earned and (number(base + earned) .. (pointsImage ~= "" and (" " .. pointsImage) or "")) or "-")
+    out.stats.next.value:SetText(earned and needed and needed > earned
+      and (number(needed - earned) .. (pointsImage ~= "" and (" " .. pointsImage) or " points")) or "-")
     out.stats.honor.value:SetText(number(state.honor or 0)
-      .. (state.honorMax and state.honorMax > 0 and (" / " .. number(state.honorMax)) or ""))
+      .. (state.honorMax and state.honorMax > 0 and (" / " .. number(state.honorMax)) or "")
+      .. (honorImage ~= "" and (" " .. honorImage) or ""))
     out.stats.locked.value:SetText(locked .. (locked == 1 and " piece" or " pieces"))
     for index, key in ipairs(MARK_ORDER) do
       out.marks[index].value:SetText(tostring(state.marks[key] or 0))
@@ -1734,6 +1828,18 @@ local function buildRankPage(page)
       row.reward:SetText(list[1] and list[1].text or "")
       row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " item" or " items")) or "")
       row.value:SetText(step > 0 and RANK_TOTALS[step] and number(RANK_TOTALS[step]) or "")
+    end
+    -- The name column is as wide as this side's longest rank name; the reward
+    -- names get the rest.
+    local widest = 0
+    for step = 0, MAX_RANK do
+      local name = out.ladder[step].label
+      local measured, width = pcall(name.GetUnboundedStringWidth or name.GetStringWidth, name)
+      if measured and type(width) == "number" and width > widest then widest = width end
+    end
+    if widest > 0 then
+      widest = math.max(100, math.min(160, math.ceil(widest) + 2))
+      for step = 0, MAX_RANK do out.ladder[step].label:SetWidth(widest) end
     end
   end
   return out
@@ -1813,7 +1919,7 @@ local function buildRepPage(page)
       local name, standing, now, span
       if faction then name, standing, now, span = readRep(faction) end
       card.faction:SetText(name or "")
-      card.marks:SetText("Marks of Honor  |cffffd100" .. (state.marks[key] or 0) .. "|r")
+      card.marks:SetText("Marks of Honor  " .. withPicture(markPicture(key, 16), "|cffffd100" .. (state.marks[key] or 0) .. "|r"))
       card.bar:SetStatusBarColor(look.bar[1], look.bar[2], look.bar[3])
       if standing then
         card.bar:SetValue(span and span > 0 and math.max(0, math.min(1, now / span)) or 1)
@@ -2172,8 +2278,8 @@ refresh = function()
   if tabs.rank then pcall(tabs.rank.Icon.SetTexture, tabs.rank.Icon, state.side and look.icon or TAB_ICONS.rank) end
 
   local parts = {
-    "|cffffd100Honor|r  " .. number(state.honor or 0) .. (state.honorMax and state.honorMax > 0 and (" / " .. number(state.honorMax)) or ""),
-    "|cffffd100Rank|r  " .. (state.rank and (rank .. " " .. rankName(rank, state.side)) or "?"),
+    withPicture(honorPicture(), "|cffffd100Honor|r  ") .. number(state.honor or 0) .. (state.honorMax and state.honorMax > 0 and (" / " .. number(state.honorMax)) or ""),
+    withPicture(rankPicture(rank), "|cffffd100Rank|r  ") .. (state.rank and (rank .. " " .. rankName(rank, state.side)) or "?"),
     "|cffffd100Ready to buy|r  " .. summary.ready,
     "|cffffd100From quests|r  " .. summary.quests,
   }

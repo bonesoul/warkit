@@ -5,6 +5,19 @@
 --   title (absent for entries outside a group), items[n] text.
 WarkitChangelog = {
   {
+    version = "Unreleased",
+    groups = {
+      {
+        title = "Changed",
+        items = {
+          "Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.",
+          "The honor and Marks of Honor tiles, the bottom line of the window and the Reputation tab show the same icons next to their numbers.",
+          "The rank ladder shows each rank's badge next to its name.",
+        },
+      },
+    },
+  },
+  {
     version = "1.3.0",
     date = "2026-12-12",
     groups = {

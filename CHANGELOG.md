@@ -3,6 +3,16 @@
 What changed in each version of Warkit, newest first. The same list is shown in game on the window's Changelog
 tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
+## Unreleased
+
+### Changed
+
+- Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of
+  Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.
+- The honor and Marks of Honor tiles, the bottom line of the window and the Reputation tab show the same icons
+  next to their numbers.
+- The rank ladder shows each rank's badge next to its name.
+
 ## 1.3.0 - 2026-12-12
 
 ### New
