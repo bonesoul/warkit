@@ -5,9 +5,17 @@
 The window reads `Warkit/Data.lua`, a generated file that is committed to the repository and
 shipped in the zip. Nothing is fetched while you play.
 
-- Which items the honor and battleground vendors sell, for which side and class, their honor and mark costs
-  and the battleground quests come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT
-  License, Copyright (c) AllTheThings WoW Addon).
+- Honor and mark costs and the battleground quests come from
+  [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT License, Copyright (c) AllTheThings WoW
+  Addon). So do the vendor items no client table lists, with their battleground: items without an appearance,
+  such as rings, trinkets and consumables.
+- The item list starts from the client tables: the pieces of the Premier sets and everything the vendor tables
+  of the appearance collection say a PvP vendor sells. An item's battleground is that of its vendor, or of the
+  faction it needs standing with. AllTheThings is compared, and each difference is reported.
+- The Premier sets come from the client's `ItemSet` table (`sets.go`). A rare set and the epic set it is
+  upgraded to carry the same name behind a rank title of their side ("Champion's Battlegear", "Warlord's
+  Battlegear"), and the slot pairs the pieces. A set holds six of a class's eight pieces; the wrist and waist
+  pieces are found in the item table by the word a pair's pieces share in their names ("Mortarplate").
 - Item facts, gold prices and required standings come from the WoW Forever client tables, read through
   [wago.tools](https://wago.tools) as CSV exports. The game client is never downloaded.
 - PvP ranks come from the client's `RenownRewards` table, which lists what each of the 14 ranks unlocks
@@ -30,8 +38,6 @@ shipped in the zip. Nothing is fetched while you play.
   AllTheThings. Where a vendor stands comes from the client too: the vendor tables carry a world position, and
   `UiMapAssignment` turns it into a place on the zone's map. A vendor the tables do not place keeps
   AllTheThings' position.
-- Two more client tables are a check on the item lists: `ItemSet` completes a Premier set when a piece of it
-  is not listed, and the vendor tables must not name an item at a PvP vendor that the data file lacks.
 - Items that exist only as a server hotfix have no row in the client's item table. Their facts are read from
   the item feed of [Wowhead's WoW Forever database](https://www.wowhead.com/forever), one request per item.
   With `-check` the builder also reads the rank in each Wowhead tooltip and reports where it differs from the
