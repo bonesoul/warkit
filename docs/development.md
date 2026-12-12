@@ -52,7 +52,9 @@ shipped in the zip. Nothing is fetched while you play.
   its battleground and side, a mount by the hall's mount vendor, an accessory of a rank by the hall's officer
   accessory vendor. The report counts the three kinds apart. AllTheThings is compared.
 - An item sold to both sides has a vendor on each side and needs standing with that side's faction. The data
-  file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own.
+  file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own. When
+  the item's own row gives a standing and no faction, the factions are the two of its battleground; the
+  builder does not wait for AllTheThings to name one.
 - The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
   battleground. The builder checks the list against the reputation each vendor's stock needs and against
   AllTheThings. Where a vendor stands comes from the client too: the vendor tables carry a world position, and
@@ -84,6 +86,20 @@ the rule leaves the client's cost table and when AllTheThings records a differen
 
 A source that cannot be reached stops the run with an error, and the data file stays as it is. The hotfix
 file is the exception, as said above.
+
+AllTheThings and Wowhead stay in every run, as the check on what the tables and rules give. A difference is a
+warning: the run goes on, and the report lists it. A problem stops the run, and the data file stays as it is
+until a person has looked, so the weekly workflow commits nothing. These are problems:
+
+- A row of the client's cost table with an honor price that also asks for gold, another item or currency, a
+  rating, a standing or an achievement.
+- An honor price of `rules.go` that is no row of the cost table, or an honor price of the cost table that
+  `rules.go` has no line for.
+- An item the client flags as bought for honor that no price rule fits, such as an item of a new item level.
+  A price AllTheThings records for it may be the old one, so it is not used.
+- An epic piece without its rare piece or its seal.
+- A battleground item that needs a standing and names no faction (the window would not ask for the standing),
+  or an item that names a vendor or a quest the data does not hold.
 
 `go test` in `tools/builddata` checks the reader of the hotfix file.
 
