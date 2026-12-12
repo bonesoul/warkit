@@ -1,7 +1,8 @@
 name: Update data
 
-# Regenerates Warkit/Data.lua from AllTheThings, the WoW Forever client
-# tables on wago.tools (no game client is downloaded) and Wowhead's item feed, and
+# Regenerates Warkit/Data.lua from the WoW Forever client tables on wago.tools
+# (no game client is downloaded), the client's hotfix file that Raidbots
+# collects, AllTheThings and Wowhead's item feed, and
 # commits the file to develop only when it changed. The release workflow
 # packages whatever is committed, so a release never depends on these sites.
 #

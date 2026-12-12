@@ -98,7 +98,8 @@ type rankTable struct {
 var rankRewardRe = regexp.MustCompile(`^Rank (\d+) Rewards$`)
 
 // clientRanks reads what each PvP rank unlocks. The table holds the rewards
-// of every reward track; the ranks are the rows named "Rank N Rewards". The
+// of every reward track; the ranks are the rows of the PvP track (pvpCovenant)
+// named "Rank N Rewards". The
 // second result lists the rewards no word of rewardKinds stands for.
 func clientRanks(build string) (*rankTable, []string, error) {
 	rows, err := table(build, "RenownRewards")
@@ -110,7 +111,7 @@ func clientRanks(build string) (*rankTable, []string, error) {
 	found := 0
 	for _, r := range rows {
 		m := rankRewardRe.FindStringSubmatch(strings.TrimSpace(r["Name_lang"]))
-		if m == nil {
+		if m == nil || r.num("CovenantID") != pvpCovenant {
 			continue
 		}
 		rank, _ := strconv.Atoi(m[1])
@@ -163,6 +164,19 @@ func clientFactionSides(build string) (map[int]string, error) {
 	}
 	if len(out) == 0 {
 		return nil, errors.New("Faction: no faction under Alliance Forces or Horde Forces; the table layout may have changed")
+	}
+	return out, nil
+}
+
+// clientFactionNames reads the name of each reputation faction.
+func clientFactionNames(build string) (map[int]string, error) {
+	rows, err := table(build, "Faction")
+	if err != nil {
+		return nil, err
+	}
+	out := map[int]string{}
+	for _, r := range rows {
+		out[r.num("ID")] = r["Name_lang"]
 	}
 	return out, nil
 }
