@@ -19,7 +19,8 @@ It saves what you spend to get PvP gear, and what you already have:
 
 ## Screenshots
 
-The window has seven tabs. These are taken in game on a level 60 Horde rogue.
+The window has eight tabs. These are taken in game on a level 60 Horde rogue; the Paths tab is newer than
+these pictures.
 
 **Gear**: honor, Marks of Honor and rank on top, every gear slot with its best PvP reward, and what the chosen
 reward costs and still needs.
@@ -91,8 +92,11 @@ Any other script can read the file too: it is plain, flat Lua.
     of every slot. Click a slot or a reward to see it.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
+  - **Paths**: pick a gear slot and see its upgrades as a tree: what you wear on top, each reward under it, and
+    under each reward the steps to it (rank, standing, honor, marks, gold, vendor or quest), coloured by how far
+    you are.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
-    with what each gives and how much of your gear needs it.
+    with what each gives and how much of your gear needs it. Click a rank to list its rewards.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Guide**: what the statuses mean.
   - **Changelog**: what changed in each version.

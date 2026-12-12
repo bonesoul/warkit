@@ -10,6 +10,7 @@ WarkitChangelog = {
       {
         title = "New",
         items = {
+          "Paths tab: pick a gear slot on the left and see its upgrades as a tree on the right. What you wear is on top, each reward hangs under it, and under each reward are the steps to it in order: the rank or standing it needs, the pieces to hold, the honor, marks and gold to save, and where to buy it or which quest gives it. A step is green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the details; click a reward to open it on the All Gear tab.",
           "The window can be resized: drag the grip in its bottom right corner to any width and height. A larger window shows more of each list; a smaller one is scaled down as a whole. The size is remembered, and a right-click on the grip brings back the usual size.",
         },
       },
