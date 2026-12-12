@@ -24,10 +24,12 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   parts folds with a click on its title. A slot nothing can better, a rank you have reached and a battleground
   you are Exalted with get a tick.
 - Under the title of a Paths tree there is a sentence about it, such as how many upgrades the slot has and
-  which one is closest, and a zoom slider that shrinks the tree down to half its size so more of it fits.
-  The mouse wheel over the tree zooms too; hold Shift to scroll with it.
-- A reward's item level on the Paths tab has a small shield icon before it, and in green how far it is above
-  what you wear.
+  which one is closest, and a zoom slider: down to half the size so more of the tree fits, up to twice the
+  size to read the details. The mouse wheel over the tree zooms too; hold Shift to scroll with it.
+- A reward's item level on the Paths tab reads "ilvl 65", with in green how far it is above what you wear. The
+  number is coloured by how it stands to your own level: grey far under it, white under it, green at it, blue
+  a little above it and purple well above it.
+- The share of a reward's price you hold, such as "30%", has the vendor's bag before it on the Paths tab.
 - Honor and marks on the Paths cards read as "5,206 / 11,650 Honor" with what is still to go under it.
 - The rewards on the Paths tab can be shown as a list instead of a tree (the two small buttons under the
   title): one row per reward with its item level or slot, its status, a progress bar and the step to take next.

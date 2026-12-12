@@ -2059,7 +2059,7 @@ do
     TICK_ART = "Interface\\RaidFrame\\ReadyCheck-Ready",
     TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t ",
     WORLDS = { 947, 1414, 1415 },      -- the world map and its two continents
-    ZOOM_MIN = 0.5, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
+    ZOOM_MIN = 0.5, ZOOM_MAX = 2, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
     NEXT = { 1, 1, 1 },
     BAG_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
     COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01",
@@ -2262,10 +2262,25 @@ do
     return steps
   end
 
-  -- An item level with its picture. Here and not in paths.build: a function
-  -- can only use 60 names from outside itself.
-  function paths.levelText(level)
-    return withPicture(picture(ABOUT.art .. "ilvl", 14), tostring(level))
+  -- An item level, coloured by how it stands to the character's own level, in
+  -- the game's quality colours: grey when far under it, white under it, green
+  -- at it, blue a little above it and purple well above it.
+  function paths.levelNumber(level, state)
+    local over = level - (tonumber(state and state.level) or 60)
+    local colour = over < -10 and "9d9d9d" or over < 0 and "ffffff" or over < 3 and "1eff00" or over < 5 and "3d9bff" or "c069ff"
+    return "|cff" .. colour .. level .. "|r"
+  end
+
+  -- "ilvl 65". Here and not in paths.build: a function can only use 60 names
+  -- from outside itself.
+  function paths.levelText(level, state)
+    return "ilvl " .. paths.levelNumber(level, state)
+  end
+
+  -- A share of a reward's price with the vendor's bag before it: how far the
+  -- character is to buying it.
+  function paths.shareText(status)
+    return withPicture(picture(K.BAG_ICON, 12, true), status)
   end
 
   -- The state of a reward as a whole, from its status on the other tabs.
@@ -2651,7 +2666,7 @@ do
     canvas:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
     canvas:SetSize(width, 1)
     local zoom = tonumber(settings().pathsZoom) or 1
-    zoom = math.max(K.ZOOM_MIN, math.min(1, zoom))
+    zoom = math.max(K.ZOOM_MIN, math.min(K.ZOOM_MAX, zoom))
     canvas:SetScale(zoom)
     local remark = label(canvas, "dim")
     remark:SetJustifyH("LEFT")
@@ -2670,10 +2685,10 @@ do
     local zoomSlider
     local function setZoom(value)
       value = math.floor((tonumber(value) or 1) * 20 + 0.5) / 20
-      value = math.max(K.ZOOM_MIN, math.min(1, value))
+      value = math.max(K.ZOOM_MIN, math.min(K.ZOOM_MAX, value))
       if value == zoom then return end
       zoom = value
-      settings().pathsZoom = value < 1 and value or nil
+      settings().pathsZoom = value ~= 1 and value or nil
       canvas:SetScale(zoom)
       zoomText:SetText(math.floor(zoom * 100 + 0.5) .. "%")
       if zoomSlider then pcall(zoomSlider.SetValue, zoomSlider, zoom) end
@@ -2708,7 +2723,7 @@ do
         thumb:SetSize(8, 14)
         fill(thumb, 1, 0.82, 0, 1)
         slider:SetThumbTexture(thumb)
-        slider:SetMinMaxValues(K.ZOOM_MIN, 1)
+        slider:SetMinMaxValues(K.ZOOM_MIN, K.ZOOM_MAX)
         slider:SetValueStep(0.05)
         if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
         slider:SetValue(zoom)
@@ -2717,8 +2732,8 @@ do
         zoomParts[#zoomParts + 1] = slider
         zoomParts[#zoomParts + 1] = caption
         slider.tip = "Zoom"
-        slider.tipMore = "Drag to make the tree smaller, so more of it fits. The mouse wheel over the tree does the same; "
-          .. "hold Shift to scroll with it."
+        slider.tipMore = "Drag left to make the tree smaller, so more of it fits, or right to make it larger, up to twice "
+          .. "its size. The mouse wheel over the tree does the same; hold Shift to scroll with it."
         slider:SetScript("OnEnter", showTip)
         slider:SetScript("OnLeave", hideTip)
         slider:SetScript("OnValueChanged", function(_, value) setZoom(value) end)
@@ -3064,27 +3079,32 @@ do
     -- "Owned" for a piece the character already has, which needs no steps.
     local function rewardColumn(entry, lead, data, state, skipRank, had, above)
       local a = entry.a
-      -- The item level with its picture, and in green how far it is above
-      -- what is worn.
+      -- The item level in its colour, and in green how far it is above what
+      -- is worn.
       local level = tonumber(entry.item.ilvl)
       local levelNote
       if level then
-        lead = (lead and (lead .. "  ") or "") .. paths.levelText(level)
+        lead = (lead and (lead .. "  ") or "") .. paths.levelText(level, state)
           .. (above and (" |cff40c040+" .. above .. "|r") or "")
         levelNote = "Item level " .. level .. (above and (", " .. above .. " above what you wear") or "") .. "."
       end
       lead = lead or ""
       local status, whole = statusText(entry), rewardState(entry)
-      local _, _, _, _, part, colour = statusOf(entry)
+      local plain, _, _, _, part, colour = statusOf(entry)
+      local shareNote
       if had then
         status, whole, part, colour = (had == "Worn" and "|cff808080" or "|cff40ff40") .. had .. "|r", "done", 1, BAR_COLOURS.ready
+      elseif type(plain) == "string" and string.find(plain, "%%$") then
+        -- A percent is the share of the whole price the character holds.
+        status = paths.shareText(status)
+        shareNote = " You hold " .. plain .. " of its price."
       end
       return {
         card = {
           title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
           share = part, shade = colour, dim = a.skipped and not had, skip = not had,
           sub = "|cffa89c88" .. lead .. "|r  " .. status, lead = lead, status = status,
-          tipMore = (levelNote or "")
+          tipMore = (levelNote or "") .. (shareNote or "")
             .. (not had and (a.skipped and " Right-click: interested again." or " Right-click: not interested.") or ""),
         },
         steps = had and {} or steps(entry.item, data, state, skipRank),
@@ -3140,7 +3160,7 @@ do
       title.text:SetText(slot.label .. " Upgrades")
       draw({
         title = worn and worn.link or "Nothing worn", icon = worn and worn.id and itemIcon(worn.id) or texture,
-        sub = sub(slot.label, worn and ("you wear item level " .. (worn.ilvl or "?")) or "the slot is empty"),
+        sub = sub(slot.label, worn and ("you wear ilvl " .. (tonumber(worn.ilvl) and paths.levelNumber(tonumber(worn.ilvl), state) or "?")) or "the slot is empty"),
         itemLink = worn and worn.link or nil,
       }, interestedFirst(columns),
         s and "Nothing from PvP beats what you wear in this slot." or "Reward data is missing (Data.lua did not load).",

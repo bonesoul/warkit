@@ -75,7 +75,7 @@ Any other script can read the file too: it is plain, flat Lua.
     vendor with the gold price, or the quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
     list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
     to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
-    the world map. The list can be rows or a grid of icons, its parts fold, and a slider or the mouse wheel zooms the tree out.
+    the world map. The list can be rows or a grid of icons, its parts fold, and a slider or the mouse wheel zooms the tree in and out.
     The rewards can also be shown as a plain list, one row each with its next step.
   - **Changelog**: what changed in each version.
   - **About**: the addon's version, author and source, the guild it comes from, the commands, where the data
