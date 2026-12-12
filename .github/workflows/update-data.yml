@@ -6,6 +6,9 @@ name: Update data
 # commits the file to develop only when it changed. The release workflow
 # packages whatever is committed, so a release never depends on these sites.
 #
+# No item stops a run: an item the builder cannot vouch for is left out, and
+# the run's page lists it. See docs/development.md.
+#
 # Runs weekly, and by hand (Actions > Update data > Run workflow).
 on:
   schedule:
@@ -34,8 +37,21 @@ jobs:
 
       - name: Generate Data.lua
         working-directory: tools/builddata
+        shell: bash
         # -check: Wowhead also confirms ranks and item facts, about 130 requests more.
-        run: go run . -report -check
+        run: |
+          go run . -report -check | tee "$RUNNER_TEMP/report.txt"
+          # The items this run left out, on the run's page.
+          skipped="$(grep -E '^  item [0-9]+ .* is left out: ' "$RUNNER_TEMP/report.txt" || true)"
+          if [ -n "$skipped" ]; then
+            count="$(printf '%s\n' "$skipped" | wc -l)"
+            echo "::warning::$count items were left out in this run; see the run's summary."
+            {
+              echo "### Items this run left out"
+              echo
+              printf '%s\n' "$skipped" | sed 's/^  /- /'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Commit when changed
         run: |
