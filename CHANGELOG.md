@@ -13,6 +13,9 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the details;
   click a reward to open it on the All Gear tab. The list also has the 14 ranks: pick one to see the rewards it
   unlocks for you, each with its steps.
+- The Paths list has the four battlegrounds too: pick one to see the gear its vendor sells and its quests give
+  that your character can use, each with its steps. On top is your standing with the battleground's faction.
+  A vendor sells the same piece for several level ranges; only the best one you can use is shown.
 - Every card of the Paths tab has a thin progress bar under its text: how much of the honor, marks or gold you
   hold, how far you are to the rank or the standing, and for a reward the share of its whole price. The bar is
   red, then orange, then yellow as it fills, and green when that step is done.

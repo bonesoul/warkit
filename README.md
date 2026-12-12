@@ -85,8 +85,8 @@ Any other script can read the file too: it is plain, flat Lua.
   - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you
     hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
     top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, gold, vendor
-    or quest), each with a progress bar and coloured by how far you are. Pick a rank in the same list to see the
-    rewards that rank unlocks.
+    or quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
+    list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks

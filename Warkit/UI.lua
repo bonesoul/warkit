@@ -2045,7 +2045,7 @@ local function buildGuidePage(page)
 
   _, y = headerAt(left, y, "The Tabs")
   for index, spec in ipairs({
-    { "Paths", "a slot's or a rank's rewards as a tree of steps" },
+    { "Paths", "a slot's, battleground's or rank's rewards as a tree" },
     { "All Gear", "every reward that beats what you wear" },
     { "Honor & Rank", "your rank, the ladder and each rank's rewards" },
     { "Reputation", "the four battleground factions" },
@@ -2496,8 +2496,8 @@ local function setLayer()
 end
 
 -- Paths page ----------------------------------------------------------------
--- The gear slots and the ranks on the left. On the right the chosen one as a
--- tree: what is worn (or the rank) on top, one column per reward under it, and
+-- The gear slots, the battlegrounds and the ranks on the left. On the right the
+-- chosen one as a tree: what is worn (or the battleground, or the rank) on top, one column per reward under it, and
 -- under each reward the steps that lead to it, top to bottom. A card and the line into it are green when
 -- the step is done, orange when it is started, blue for a quest and grey when
 -- it is still to do. All of it lives in one table: a file can only have 200
@@ -2714,11 +2714,68 @@ do
     return (tonumber(a.progress) or 0) > 0 and "part" or "todo"
   end
 
+  -- The gear of a battleground this character can use: what its vendor sells
+  -- and what its quests give, in the order of the slots, as a list of
+  -- { id, item, a, slot, worn }. A vendor sells the same piece for several level
+  -- ranges: only the best one the character can use is listed. Ammunition and
+  -- quivers are left out: only what goes in a gear slot, and tabards.
+  function paths.gearOf(key, state)
+    local list = {}
+    local data = WarkitData
+    if type(data) ~= "table" or type(data.items) ~= "table" then return list end
+    local worn = {}
+    for _, piece in pairs(state.equipped) do
+      if piece.id then worn[piece.id] = true end
+    end
+    local best = {}
+    for id, item in pairs(data.items) do
+      if type(item) == "table" and item.bg == key and (item.src == "rep" or item.src == "quest") and item.ilvl
+        and (SLOT_BY_INV[item.inv or 0] or item.inv == 19) then
+        local ok, show = pcall(usable, item, id, state)
+        if ok and show then
+          local name = tostring(item.name) .. ":" .. tostring(item.inv)
+          local other = best[name]
+          local level = other and data.items[other].ilvl or nil
+          if not other or item.ilvl > level or (item.ilvl == level and id < other) then best[name] = id end
+        end
+      end
+    end
+    for _, id in pairs(best) do
+      local item = data.items[id]
+      local assessed, a = pcall(assess, item, data, state)
+      if not assessed or type(a) ~= "table" then a = { cost = "?", unknown = false, ready = false, progress = 0 } end
+      list[#list + 1] = { id = id, item = item, a = a, slot = SLOT_BY_INV[item.inv], worn = worn[id] == true }
+    end
+    table.sort(list, function(x, y)
+      local first, second = x.slot and x.slot.index or 99, y.slot and y.slot.index or 99
+      if first ~= second then return first < second end
+      if x.item.ilvl ~= y.item.ilvl then return x.item.ilvl > y.item.ilvl end
+      return x.id < y.id
+    end)
+    return list
+  end
+
+  -- The character's reputation with a battleground's faction: its name, the
+  -- standing, the points in that standing as text, and how far it is from
+  -- Neutral to Exalted, 0..1. Nothing when the faction is not known.
+  function paths.repOf(key, state)
+    local faction = (BG_FACTIONS[state.side or ""] or {})[key]
+    if not faction then return nil end
+    local name, standing, now, span = readRep(faction)
+    standing = tonumber(standing)
+    if not standing then return name end
+    local inside = tonumber(span) and span > 0 and math.max(0, math.min(1, (tonumber(now) or 0) / span)) or 0
+    local part = standing >= 8 and 1 or math.max(0, math.min(1, (standing - 4 + inside) / 4))
+    local points = tonumber(span) and span > 0 and standing < 8 and (number(now) .. " / " .. number(span)) or nil
+    return name, standing, points, part
+  end
+
   function paths.build(page)
     local out = {}
     -- What is shown on the right is kept in the table, so it outlives a resize
-    -- of the window: paths.rank is the rank clicked, else paths.chosen is the
-    -- place in SLOTS of the slot clicked; with neither it follows the next upgrade.
+    -- of the window: paths.rank is the rank clicked, else paths.ground the
+    -- battleground clicked, else paths.chosen the place in SLOTS of the slot
+    -- clicked; with none of them it follows the next upgrade.
 
     -- The list: the gear slots, then the ranks. It scrolls when the window is
     -- not tall enough for both.
@@ -2737,10 +2794,28 @@ do
       depth = depth + K.LIST_ROW
       row.label:SetText(slot.label)
       row:SetScript("OnClick", function()
-        paths.chosen, paths.rank = index, nil
+        paths.chosen, paths.rank, paths.ground = index, nil, nil
         pcall(refresh)
       end)
       rows[index] = row
+    end
+    depth = depth + SECTION_GAP
+    bar = headerBar(list, K.LIST_WIDTH, "Battlegrounds")
+    bar:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
+    depth = depth + HEADER_HEIGHT + 2
+    local groundRows = {}
+    for index, key in ipairs(MARK_ORDER) do
+      local row = listRow(list, K.LIST_WIDTH, index, K.LIST_ROW)
+      row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
+      depth = depth + K.LIST_ROW
+      row.label:SetText(BG_NAMES[key] or key)
+      fontSize(row.label, 13)
+      fontSize(row.value, 12)
+      row:SetScript("OnClick", function()
+        paths.ground, paths.rank = key, nil
+        pcall(refresh)
+      end)
+      groundRows[key] = row
     end
     depth = depth + SECTION_GAP
     bar = headerBar(list, K.LIST_WIDTH, "Ranks & Rewards")
@@ -2757,7 +2832,7 @@ do
       fontSize(row.label, 13)
       fontSize(row.value, 12)
       row:SetScript("OnClick", function()
-        paths.rank = rank
+        paths.rank, paths.ground = rank, nil
         pcall(refresh)
       end)
       rankRows[rank] = row
@@ -2981,6 +3056,54 @@ do
         s and s.more and s.more > 0 and ("... and " .. s.more .. " lower ones on the All Gear tab.") or nil)
     end
 
+    -- The column of a piece of gear in the tree of a rank or a battleground:
+    -- its slot, item level and status, and its steps unless it is already had.
+    local function gearColumn(entry, data, state, skipRank)
+      local status, whole
+      local part, colour = 1, BAR_COLOURS.ready
+      local had = entry.worn or owned(entry.id)
+      if entry.worn then
+        status, whole = "|cff808080Worn|r", "done"
+      elseif had then
+        status, whole = "|cff40ff40Owned|r", "done"
+      else
+        status, whole = statusText(entry), rewardState(entry)
+        local _
+        _, _, _, _, part, colour = statusOf(entry)
+      end
+      return {
+        card = {
+          title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
+          share = part, shade = colour,
+          sub = "|cffa89c88" .. (entry.slot and (entry.slot.label .. "  ") or "") .. entry.item.ilvl .. "|r  " .. status,
+        },
+        steps = had and {} or steps(entry.item, data, state, skipRank),
+      }
+    end
+
+    -- The tree of a battleground: the battleground with the character's
+    -- standing on top, then the gear its vendor sells and its quests give.
+    local function drawGround(key, gear, state, data)
+      local columns = {}
+      for _, entry in ipairs(gear) do
+        columns[#columns + 1] = gearColumn(entry, data, state)
+      end
+      local place = BG_NAMES[key] or key
+      local name, standing, points, part = paths.repOf(key, state)
+      local wanted = standing and (STANDING_NAMES[standing] or ("standing " .. standing)) or nil
+      local held = state.marks[key] or 0
+      title.text:SetText(place .. " Rewards")
+      draw({
+        title = "|cfff2ede6" .. place .. "|r", icon = markIcon(key) or TAB_ICONS.rep, tab = "rep",
+        sub = sub(wanted or "Standing not known", points),
+        state = not standing and "open" or standing >= 8 and "done" or (part or 0) > 0 and "part" or "todo", share = part,
+        tip = place,
+        tipMore = (name and wanted and ("You are " .. wanted .. " with " .. name .. ". ") or "")
+          .. "You hold " .. held .. (held == 1 and " Mark of Honor" or " Marks of Honor") .. " of this battleground. "
+          .. "Click for the Reputation tab.",
+      }, columns, "This battleground has no gear your character can use.", nil)
+    end
+
     -- The tree of a rank: what the game gives for the rank, then the gear that
     -- needs it, each with its steps. The rank itself is the card on top.
     local function drawRank(rank, state, data)
@@ -3005,25 +3128,7 @@ do
         end
       end
       for _, entry in ipairs(gear) do
-        local status, whole
-        local part, colour = 1, BAR_COLOURS.ready
-        if entry.worn then
-          status, whole = "|cff808080Worn|r", "done"
-        elseif owned(entry.id) then
-          status, whole = "|cff40ff40Owned|r", "done"
-        else
-          status, whole = statusText(entry), rewardState(entry)
-          local _
-          _, _, _, _, part, colour = statusOf(entry)
-        end
-        columns[#columns + 1] = {
-          card = {
-            title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
-            share = part, shade = colour,
-            sub = "|cffa89c88" .. (entry.slot and (entry.slot.label .. "  ") or "") .. entry.item.ilvl .. "|r  " .. status,
-          },
-          steps = whole == "done" and (entry.worn or owned(entry.id)) and {} or steps(entry.item, data, state, true),
-        }
+        columns[#columns + 1] = gearColumn(entry, data, state, true)
       end
       local points = RANK_TOTALS[rank]
       title.text:SetText("Rewards of Rank " .. rank)
@@ -3046,8 +3151,9 @@ do
       state.rankPoints = state.rank and base and earned and (base + earned) or nil
 
       local rank = tonumber(paths.rank)
+      local ground = not rank and BG_NAMES[paths.ground or ""] and paths.ground or nil
       local chosen = paths.chosen
-      if not rank and not chosen then
+      if not rank and not ground and not chosen then
         -- The slot of the reward picked on another tab, else of the next upgrade.
         local picked = findEntry(selectedID) or nextList[1]
         for index, slot in ipairs(SLOTS) do
@@ -3067,7 +3173,21 @@ do
         local entry = s and s.featured or nil
         row.value:SetText(statusText(entry))
         showBar(row.bar, entry)
-        if not rank and index == chosen then row.pick:Show() else row.pick:Hide() end
+        if not rank and not ground and index == chosen then row.pick:Show() else row.pick:Hide() end
+      end
+      -- The battlegrounds: how many pieces each has for the character, and a
+      -- bar of the reputation from Neutral to Exalted.
+      local grounds = {}
+      for _, key in ipairs(MARK_ORDER) do
+        local made, gear = pcall(paths.gearOf, key, state)
+        grounds[key] = made and type(gear) == "table" and gear or {}
+        local row = groundRows[key]
+        local amount = #grounds[key]
+        row.icon:SetTexture(markIcon(key) or QUESTION_ICON)
+        row.value:SetText(amount > 0 and ("|cffa89c88" .. amount .. (amount == 1 and " item" or " items") .. "|r") or "")
+        local _, _, _, part = paths.repOf(key, state)
+        setBar(row.bar, part or 0, shade(part or 0))
+        if key == ground then row.pick:Show() else row.pick:Hide() end
       end
       local counts = gearByRank(state)
       local mine = tonumber(state.rank) or 0
@@ -3083,10 +3203,12 @@ do
 
       if rank then
         drawRank(math.max(1, math.min(MAX_RANK, rank)), state, WarkitData)
+      elseif ground then
+        drawGround(ground, grounds[ground], state, WarkitData)
       else
         drawSlot(slots and slots[chosen] or nil, SLOTS[chosen], state, WarkitData)
       end
-      local key = rank and ("rank" .. rank) or ("slot" .. chosen)
+      local key = rank and ("rank" .. rank) or ground and ("ground" .. ground) or ("slot" .. chosen)
       if shown ~= key then
         shown = key
         pcall(scroll.SetVerticalScroll, scroll, 0)
