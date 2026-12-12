@@ -330,6 +330,13 @@ local function questOf(item, data, state)
   return item.quest and quests[item.quest] or nil, item.quest
 end
 
+-- True for a reward the player marked "not interested" with a right-click on
+-- the Paths tab; the marks are kept in the saved settings.
+local function skipped(id)
+  local set = type(WarkitSettings) == "table" and WarkitSettings.skipped or nil
+  return type(set) == "table" and set[id] == true
+end
+
 -- Where the character is with a quest, as the game tells it: "done" when it
 -- is flagged completed, "log" when it is in the quest log, else nil.
 local function questState(id)
@@ -467,9 +474,11 @@ local function assess(item, data, state)
 end
 
 -- 1 ready to buy, 2 quest reward, 3 still saving for it, 4 affordable but the
--- required standing is not known, 5 the reward of a quest already completed.
+-- required standing is not known, 5 the reward of a quest already completed,
+-- 6 a reward the player is not interested in.
 local function orderOf(entry)
   local a = entry.a
+  if a.skipped then return 6 end
   if a.questDone then return 5 end
   if a.ready then return entry.item.src == "quest" and 2 or 1 end
   if not a.need and a.unknown then return 4 end
@@ -532,6 +541,7 @@ local function buildSlots(state)
       if not ok or type(a) ~= "table" then a = { cost = "?", unknown = false, ready = false, progress = 0 } end
       local okSource, source = pcall(sourceOf, item, data, state)
       a.source = okSource and source or ""
+      a.skipped = skipped(id)
       entries[#entries + 1] = { id = id, item = item, delta = item.ilvl - worst, a = a, slot = slot }
     end
 
@@ -565,6 +575,7 @@ local BAR_COLOURS = {
 local function statusOf(entry)
   if not entry then return "Best", 0.5, 0.5, 0.5, 0, nil end
   local a = entry.a
+  if a.skipped then return "Skipped", 0.5, 0.5, 0.5, 0, nil end
   if a.questDone then return "Quest done", 0.3, 0.78, 0.3, 1, BAR_COLOURS.ready end
   if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
   if a.ready then return "Ready", 0.25, 1, 0.25, 1, BAR_COLOURS.ready end
@@ -783,6 +794,7 @@ local function showTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     if self.itemLink or self.itemID then
       GameTooltip:SetHyperlink(self.itemLink or ("item:" .. self.itemID))
+      if self.tipMore then GameTooltip:AddLine(self.tipMore, 0.66, 0.61, 0.53, true) end
     else
       GameTooltip:AddLine(self.tip)
       if self.tipMore then GameTooltip:AddLine(self.tipMore, 1, 1, 1, true) end
@@ -1309,6 +1321,7 @@ local function showDetail(detail, entry)
     detail.bar:SetStatusBarColor(0.85, 0.65, 0.1)
     detail.bar.text:SetText(math.floor(a.progress * 100 + 0.5) .. "% of the price")
   end
+  if a.skipped then detail.bar.text:SetText(detail.bar.text:GetText() .. "  (skipped on the Paths tab)") end
 end
 
 local function statusText(entry)
@@ -1413,7 +1426,7 @@ local function buildAllPage(page)
   for index = 1, MAX_PER_SLOT do
     local row = listRow(right, PANE_WIDTH, index)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
-    row.value:SetWidth(52)
+    row.value:SetWidth(72)               -- room for "Quest done" and "Skipped"
     row.level = label(row, "dim")
     row.level:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     row.level:SetJustifyH("RIGHT")
@@ -1563,6 +1576,7 @@ local function gearOfRank(rank, state)
       if ok and show then
         local assessed, a = pcall(assess, item, data, state)
         if not assessed or type(a) ~= "table" then a = { cost = "?", unknown = false, ready = false, progress = 0 } end
+        a.skipped = skipped(id)
         list[#list + 1] = { id = id, item = item, a = a, slot = SLOT_BY_INV[item.inv], worn = worn[id] == true }
       end
     end
@@ -2034,6 +2048,7 @@ local function buildGuidePage(page)
     { "|cffff7358A percentage|r", "how much of the price you hold", 0.5, BAR_COLOURS.mid },
     { "|cffffd100Check|r", "affordable, required standing not known", 1, BAR_COLOURS.check },
     { "|cff4dc74dQuest done|r", "you already completed its quest", 1, BAR_COLOURS.ready },
+    { "|cff808080Skipped|r", "you marked it not interested" },
     { "|cff808080Best|r", "nothing from PvP beats what you wear" },
   }) do
     local row = statRow(left, PANE_WIDTH, index, spec[1])
@@ -2041,7 +2056,7 @@ local function buildGuidePage(page)
     row.value:SetText(spec[2])
     setBar(rowBar(row, 12, PANE_WIDTH - 24, 1, 3), spec[3], spec[4])
   end
-  y = y + 6 * STAT_ROW_HEIGHT + SECTION_GAP
+  y = y + 7 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "The Tabs")
   for index, spec in ipairs({
@@ -2059,9 +2074,9 @@ local function buildGuidePage(page)
   y = y + 6 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Picking a Reward")
-  paragraph(left, y + 2, "On the Paths tab, pick a slot or a rank to see the steps to each of its rewards. It opens on the slot "
-    .. "of the reward to go for first: what is ready to buy, then quest rewards, then what is closest. "
-    .. "On the All Gear tab, click a reward to see its price, what you still need and where it comes from.")
+  paragraph(left, y + 2, "On the Paths tab, pick a slot, a battleground or a rank to see the steps to each of its rewards; "
+    .. "the white frame is the step to take now. Right-click a reward you are not interested in, and click a vendor "
+    .. "to pin it on the map. On the All Gear tab, click a reward to see its price and what you still need.")
 
   _, y = headerAt(right, 0, "Where Rewards Come From")
   for index, spec in ipairs({
@@ -2496,12 +2511,14 @@ local function setLayer()
 end
 
 -- Paths page ----------------------------------------------------------------
--- The gear slots, the battlegrounds and the ranks on the left. On the right the
--- chosen one as a tree: what is worn (or the battleground, or the rank) on top, one column per reward under it, and
--- under each reward the steps that lead to it, top to bottom. A card and the line into it are green when
--- the step is done, orange when it is started, blue for a quest and grey when
--- it is still to do. All of it lives in one table: a file can only have 200
--- local names of its own.
+-- The gear slots, the battlegrounds and the ranks on the left, as rows or as a
+-- grid of icons. On the right the chosen one as a tree: what is worn (or the
+-- battleground, or the rank) on top, one column per reward under it, and under
+-- each reward the steps that lead to it, top to bottom. A card and the line
+-- into it are green when the step is done, orange when it is started, blue for
+-- a quest and grey when it is still to do; the step to take now has a white
+-- frame. All of it lives in one table: a file can only have 200 local names of
+-- its own.
 local paths = {}
 do
   -- Sizes and colours, in one table to spare local names.
@@ -2517,6 +2534,13 @@ do
     STATES = {
       done = { 0.3, 0.78, 0.3 }, part = { 0.95, 0.6, 0.1 }, open = { 0.3, 0.6, 1 }, todo = { 0.42, 0.42, 0.42 },
     },
+    VIEW_HEIGHT = 24,                  -- the strip with the two view buttons above the list
+    PER_LINE = 5, CELL = 42, CELL_GAP = 5, CELL_HIGH = 58,
+    TICK_ART = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t ",
+    WORLDS = { 947, 1414, 1415 },      -- the world map and its two continents
+    ZOOM_MIN = 0.5, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
+    NEXT = { 1, 1, 1 },
     BAG_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
     COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01",
   }
@@ -2566,6 +2590,7 @@ do
   -- (0..1) fills the card's progress bar; a card without it has no bar. tab
   -- is the tab a click opens; tip and tipMore say the step in full on hover.
   -- skipRank leaves out the rank step, for a tree that has the rank on top.
+  -- A battleground vendor's step also has pin, the spot a click shows on the map.
   local function stepsOf(item, data, state, skipRank)
     local steps = {}
     local function add(step) steps[#steps + 1] = step end
@@ -2637,7 +2662,8 @@ do
     if total.honor > 0 then
       local have = tonumber(state.honor) or 0
       add({
-        title = number(total.honor) .. " Honor", sub = sub("You have", number(have)),
+        title = number(have) .. " / " .. number(total.honor) .. " Honor",
+        sub = have >= total.honor and sub("Enough", nil, "4dc74d") or sub("To go", number(total.honor - have)),
         state = reached(have, total.honor), share = share(have, total.honor), icon = currencyIcon(HONOR_CURRENCY_ID) or TAB_ICONS.rank,
         tip = number(total.honor) .. " Honor",
         tipMore = "You have " .. number(have) .. (have < total.honor and (", " .. number(total.honor - have) .. " to go.") or "."),
@@ -2649,7 +2675,8 @@ do
         local have = state.marks[key] or 0
         local id = type(data.marks) == "table" and data.marks[key] or nil
         add({
-          title = want .. " " .. (K.MARKS[key] or key) .. " Marks", sub = sub("You have", tostring(have)),
+          title = have .. " / " .. want .. " " .. (K.MARKS[key] or key) .. " Marks",
+          sub = have >= want and sub("Enough", nil, "4dc74d") or sub("To go", tostring(want - have)),
           state = reached(have, want), share = share(have, want), icon = id and itemIcon(id) or QUESTION_ICON, itemID = id,
         })
       end
@@ -2686,12 +2713,17 @@ do
     elseif item.src == "rep" then
       local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
       local place = vendor and placeName(vendor.map) or where
-      if vendor and place and tonumber(vendor.x) and tonumber(vendor.y) then place = place .. " " .. vendor.x .. ", " .. vendor.y end
+      local spot
+      if vendor and place and tonumber(vendor.x) and tonumber(vendor.y) then
+        spot = { who = vendor.name, place = place, x = tonumber(vendor.x), y = tonumber(vendor.y) }
+        place = place .. " " .. vendor.x .. ", " .. vendor.y
+      end
       add({
         title = vendor and vendor.name or "Battleground vendor", sub = sub("Buy", place),
-        state = ready and "done" or "todo", icon = K.BAG_ICON,
+        state = ready and "done" or "todo", icon = K.BAG_ICON, pin = spot,
         tip = vendor and vendor.name or "Battleground vendor",
-        tipMore = (place and ("Sells it at " .. place .. ". ") or "") .. (ready and "You can buy it now." or "Buy it when the steps above are done."),
+        tipMore = (place and ("Sells it at " .. place .. ". ") or "") .. (ready and "You can buy it now." or "Buy it when the steps above are done.")
+          .. (spot and " Click: close this window and show it on the map." or ""),
       })
     else
       add({
@@ -2708,6 +2740,7 @@ do
   -- The state of a reward as a whole, from its status on the other tabs.
   local function rewardState(entry)
     local a = entry.a
+    if a.skipped then return "todo" end
     if a.questDone then return "done" end
     if a.ready then return entry.item.src == "quest" and "open" or "done" end
     if not a.need and a.unknown then return "open" end
@@ -2744,6 +2777,7 @@ do
       local item = data.items[id]
       local assessed, a = pcall(assess, item, data, state)
       if not assessed or type(a) ~= "table" then a = { cost = "?", unknown = false, ready = false, progress = 0 } end
+      a.skipped = skipped(id)
       list[#list + 1] = { id = id, item = item, a = a, slot = SLOT_BY_INV[item.inv], worn = worn[id] == true }
     end
     table.sort(list, function(x, y)
@@ -2770,6 +2804,56 @@ do
     return name, standing, points, part
   end
 
+  -- The game's own map of a place, by its name ("The Barrens"); nil when the
+  -- game has no map of that name. The names are read once, from the world map
+  -- down.
+  function paths.mapOf(name)
+    if type(name) ~= "string" then return nil end
+    if not paths.maps then
+      paths.maps = {}
+      for _, top in ipairs(K.WORLDS) do
+        local below = api("C_Map", "GetMapChildrenInfo", top, nil, true)
+        for _, info in ipairs(type(below) == "table" and below or {}) do
+          if type(info) == "table" and info.name and info.mapID and not paths.maps[info.name] then
+            paths.maps[info.name] = info.mapID
+          end
+        end
+      end
+    end
+    return paths.maps[name]
+  end
+
+  -- Opens the world map at a place and puts the game's own pin on a spot of it.
+  -- spot is { who, place, x, y }. The window is closed, so the map is not
+  -- under it. Says the spot in chat when the game has no map of the place, or
+  -- cannot take a pin there.
+  function paths.pin(spot)
+    local id = paths.mapOf(spot.place)
+    local pinned = false
+    if id then
+      if window then pcall(window.Hide, window) end
+      api(nil, "OpenWorldMap", id)
+      if api("C_Map", "CanSetUserWaypointOnMap", id) then
+        local point = api("UiMapPoint", "CreateFromCoordinates", id, spot.x / 100, spot.y / 100)
+        if point then
+          api("C_Map", "SetUserWaypoint", point)
+          api("C_SuperTrack", "SetSuperTrackedUserWaypoint", true)
+          pinned = true
+        end
+      end
+    end
+    if not pinned then
+      say(tostring(spot.who) .. " is in " .. tostring(spot.place) .. " at " .. tostring(spot.x) .. ", " .. tostring(spot.y) .. ".")
+    end
+  end
+
+  -- The rewards marked "not interested", by item: a table in the saved settings.
+  function paths.skips()
+    local set = settings()
+    if type(set.skipped) ~= "table" then set.skipped = {} end
+    return set.skipped
+  end
+
   function paths.build(page)
     local out = {}
     -- What is shown on the right is kept in the table, so it outlives a resize
@@ -2777,90 +2861,286 @@ do
     -- battleground clicked, else paths.chosen the place in SLOTS of the slot
     -- clicked; with none of them it follows the next upgrade.
 
-    -- The list: the gear slots, then the ranks. It scrolls when the window is
-    -- not tall enough for both.
+    -- The list ------------------------------------------------------------
+    -- Three sections: the gear slots, the battlegrounds and the ranks. A click
+    -- on a section's title folds it. Every entry exists twice: as a row with a
+    -- label, and as a cell of the icon grid; the view chosen is shown.
     local listScroll = scrollPane(page, "WarkitPathList" .. ui.suffix)
-    listScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
-    listScroll:SetSize(K.LIST_WIDTH, BODY_HEIGHT)
+    listScroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -K.VIEW_HEIGHT)
+    listScroll:SetSize(K.LIST_WIDTH, BODY_HEIGHT - K.VIEW_HEIGHT)
     local list = CreateFrame("Frame", nil, listScroll)
     listScroll:SetScrollChild(list)
-    local bar = headerBar(list, K.LIST_WIDTH, "Gear Slots")
-    bar:SetPoint("TOPLEFT", list, "TOPLEFT", 0, 0)
-    local depth = HEADER_HEIGHT + 2
-    local rows = {}
-    for index, slot in ipairs(SLOTS) do
+    local sections = {}
+
+    local function folds()
+      local set = settings()
+      if type(set.pathsFolded) ~= "table" then set.pathsFolded = {} end
+      return set.pathsFolded
+    end
+
+    -- Places the titles and the entries: rows under each other, or cells five
+    -- to a line; nothing of a folded section.
+    local function arrange()
+      local icons = settings().pathsIcons == true
+      local folded = folds()
+      local depth = 0
+      for _, section in ipairs(sections) do
+        local open = not folded[section.key]
+        section.head:ClearAllPoints()
+        section.head:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
+        section.head.note:SetText(open and "-" or "+")
+        depth = depth + HEADER_HEIGHT + 2
+        for index, entry in ipairs(section.items) do
+          entry.row:Hide()
+          entry.cell:Hide()
+          if open and icons then
+            local across = (index - 1) % K.PER_LINE
+            local down = math.floor((index - 1) / K.PER_LINE)
+            entry.cell:ClearAllPoints()
+            entry.cell:SetPoint("TOPLEFT", list, "TOPLEFT", 3 + across * (K.CELL + K.CELL_GAP), -depth - 4 - down * (K.CELL_HIGH + 6))
+            entry.cell:Show()
+          elseif open then
+            entry.row:ClearAllPoints()
+            entry.row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth - (index - 1) * K.LIST_ROW)
+            entry.row:Show()
+          end
+        end
+        if open and icons then
+          depth = depth + 4 + math.ceil(#section.items / K.PER_LINE) * (K.CELL_HIGH + 6)
+        elseif open then
+          depth = depth + #section.items * K.LIST_ROW
+        end
+        depth = depth + SECTION_GAP
+      end
+      list:SetSize(K.LIST_WIDTH, math.max(1, depth))
+    end
+
+    local function addSection(key, text)
+      local head = headerBar(list, K.LIST_WIDTH, text)
+      local hit = CreateFrame("Button", nil, head)
+      hit:SetAllPoints(head)
+      hit.tip, hit.tipMore = text, "Click to fold or unfold this part of the list."
+      hit:SetScript("OnEnter", showTip)
+      hit:SetScript("OnLeave", hideTip)
+      hit:SetScript("OnClick", function()
+        local folded = folds()
+        folded[key] = not folded[key] or nil
+        arrange()
+      end)
+      local section = { key = key, head = head, items = {} }
+      sections[#sections + 1] = section
+      return section
+    end
+
+    -- An entry of a section: its row and its cell. caption is the short text
+    -- under the cell's icon; badge is true for a rank's badge, which is a
+    -- little taller than wide.
+    local function addEntry(section, text, caption, badge, onClick)
+      local index = #section.items + 1
       local row = listRow(list, K.LIST_WIDTH, index, K.LIST_ROW)
-      row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
-      depth = depth + K.LIST_ROW
-      row.label:SetText(slot.label)
-      row:SetScript("OnClick", function()
+      row.label:SetText(text)
+      row:SetScript("OnClick", onClick)
+      if badge then row.icon:SetSize(18, 21) end
+      if section.key ~= "slots" then
+        fontSize(row.label, 13)
+        fontSize(row.value, 12)
+      end
+
+      local cell = CreateFrame("Button", nil, list)
+      cell:SetSize(K.CELL, K.CELL_HIGH)
+      cell.pick = cell:CreateTexture(nil, "BACKGROUND")
+      cell.pick:SetPoint("TOPLEFT", cell, "TOPLEFT", -2, 2)
+      cell.pick:SetPoint("BOTTOMRIGHT", cell, "BOTTOMRIGHT", 2, -2)
+      fill(cell.pick, 1, 0.82, 0, 0.3)
+      cell.pick:Hide()
+      local glow = cell:CreateTexture(nil, "HIGHLIGHT")
+      glow:SetAllPoints(cell)
+      fill(glow, 1, 0.82, 0, 0.12)
+      cell.icon = cell:CreateTexture(nil, "ARTWORK")
+      cell.icon:SetSize(badge and 31 or 36, 36)
+      cell.icon:SetPoint("TOP", cell, "TOP", 0, -2)
+      cell.tick = cell:CreateTexture(nil, "OVERLAY")
+      cell.tick:SetSize(16, 16)
+      cell.tick:SetPoint("TOPRIGHT", cell, "TOPRIGHT", 2, 2)
+      cell.tick:SetTexture(K.TICK_ART)
+      cell.tick:Hide()
+      cell.bar = rowBar(cell, 3, K.CELL - 6, 13, 3)
+      cell.caption = label(cell, "tiny", caption)
+      fontSize(cell.caption, 10)
+      cell.caption:SetPoint("BOTTOM", cell, "BOTTOM", 0, 1)
+      oneLine(cell.caption, K.CELL + K.CELL_GAP)
+      cell.tip = text
+      cell:SetScript("OnEnter", showTip)
+      cell:SetScript("OnLeave", hideTip)
+      cell:SetScript("OnClick", onClick)
+
+      local entry = { row = row, cell = cell }
+      section.items[index] = entry
+      return entry
+    end
+
+    -- Fills an entry, row and cell alike. spec: icon or atlas, label, value,
+    -- note (said on hover over the cell), share and colour of the bar, picked,
+    -- done (a tick) and gold (the label's colour: true, false or nil to keep).
+    local function showEntry(entry, spec)
+      local row, cell = entry.row, entry.cell
+      for _, icon in ipairs({ row.icon, cell.icon }) do
+        if not (spec.atlas and setAtlas(icon, spec.atlas)) then
+          icon:SetTexture(spec.icon or QUESTION_ICON)
+          pcall(icon.SetTexCoord, icon, 0, 1, 0, 1)
+        end
+      end
+      if spec.label then
+        row.label:SetText(spec.label)
+        cell.tip = spec.label
+      end
+      if spec.gold == true then tint(row.label, GOLD) elseif spec.gold == false then row.label:SetTextColor(0.95, 0.93, 0.9) end
+      row.value:SetText((spec.done and K.TICK or "") .. (spec.value or ""))
+      cell.tipMore = spec.note or spec.value
+      setBar(row.bar, spec.share, spec.colour)
+      setBar(cell.bar, spec.share, spec.colour)
+      if spec.picked then
+        row.pick:Show()
+        cell.pick:Show()
+      else
+        row.pick:Hide()
+        cell.pick:Hide()
+      end
+      if spec.done then cell.tick:Show() else cell.tick:Hide() end
+    end
+
+    local slotEntries, groundEntries, rankEntries = {}, {}, {}
+    local section = addSection("slots", "Gear Slots")
+    for index, slot in ipairs(SLOTS) do
+      slotEntries[index] = addEntry(section, slot.label, slot.label, false, function()
         paths.chosen, paths.rank, paths.ground = index, nil, nil
         pcall(refresh)
       end)
-      rows[index] = row
     end
-    depth = depth + SECTION_GAP
-    bar = headerBar(list, K.LIST_WIDTH, "Battlegrounds")
-    bar:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
-    depth = depth + HEADER_HEIGHT + 2
-    local groundRows = {}
-    for index, key in ipairs(MARK_ORDER) do
-      local row = listRow(list, K.LIST_WIDTH, index, K.LIST_ROW)
-      row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
-      depth = depth + K.LIST_ROW
-      row.label:SetText(BG_NAMES[key] or key)
-      fontSize(row.label, 13)
-      fontSize(row.value, 12)
-      row:SetScript("OnClick", function()
+    section = addSection("grounds", "Battlegrounds")
+    for _, key in ipairs(MARK_ORDER) do
+      groundEntries[key] = addEntry(section, BG_NAMES[key] or key, key, false, function()
         paths.ground, paths.rank = key, nil
         pcall(refresh)
       end)
-      groundRows[key] = row
     end
-    depth = depth + SECTION_GAP
-    bar = headerBar(list, K.LIST_WIDTH, "Ranks & Rewards")
-    bar:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
-    depth = depth + HEADER_HEIGHT + 2
-    local rankRows = {}
+    section = addSection("ranks", "Ranks & Rewards")
     for rank = 1, MAX_RANK do
-      local row = listRow(list, K.LIST_WIDTH, rank, K.LIST_ROW)
-      row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -depth)
-      depth = depth + K.LIST_ROW
-      -- The rank's badge, which is a little taller than wide.
-      row.icon:SetSize(18, 21)
-      if not setAtlas(row.icon, K.BADGE .. rank) then row.icon:SetTexture(TAB_ICONS.rank) end
-      fontSize(row.label, 13)
-      fontSize(row.value, 12)
-      row:SetScript("OnClick", function()
+      rankEntries[rank] = addEntry(section, tostring(rank), tostring(rank), true, function()
         paths.rank, paths.ground = rank, nil
         pcall(refresh)
       end)
-      rankRows[rank] = row
     end
-    list:SetSize(K.LIST_WIDTH, depth)
+
+    -- The two views of the list, above it: rows with labels, or the icon grid.
+    local views = {}
+    local function markViews()
+      local icons = settings().pathsIcons == true
+      for _, button in ipairs(views) do
+        if button.icons == icons then tint(button.text, GOLD) else button.text:SetTextColor(0.6, 0.56, 0.5) end
+      end
+    end
+    for index, spec in ipairs({ { "List", false, "Rows with names and statuses." }, { "Icons", true, "A grid of icons; hover one for its name." } }) do
+      local button = CreateFrame("Button", nil, page)
+      button:SetSize(58, 18)
+      button:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * 62, 0)
+      box(button, 0.12, 0.09, 0.06, 0.9, EDGE)
+      local glow = button:CreateTexture(nil, "HIGHLIGHT")
+      glow:SetAllPoints(button)
+      fill(glow, 1, 0.82, 0, 0.1)
+      button.text = label(button, "tiny", spec[1])
+      button.text:SetPoint("CENTER", button, "CENTER", 0, 0)
+      button.icons = spec[2]
+      button.tip, button.tipMore = spec[1], spec[3]
+      button:SetScript("OnEnter", showTip)
+      button:SetScript("OnLeave", hideTip)
+      button:SetScript("OnClick", function()
+        settings().pathsIcons = spec[2] or nil
+        markViews()
+        arrange()
+      end)
+      views[index] = button
+    end
+    markViews()
+    arrange()
+
     local divider = page:CreateTexture(nil, "ARTWORK")
     divider:SetWidth(1)
     divider:SetPoint("TOP", page, "TOPLEFT", K.LIST_WIDTH + 22, 0)
     divider:SetPoint("BOTTOM", page, "BOTTOMLEFT", K.LIST_WIDTH + 22, 0)
     fill(divider, LINE[1], LINE[2], LINE[3], 0.8)
 
-    -- The tree.
+    -- The tree -------------------------------------------------------------
     local width = BODY_WIDTH - K.LIST_WIDTH - 34 - 22
     local right = CreateFrame("Frame", nil, page)
     right:SetSize(width, BODY_HEIGHT)
     right:SetPoint("TOPLEFT", page, "TOPLEFT", K.LIST_WIDTH + 34, 0)
     local title = headerBar(right, width, "Paths")
     title:SetPoint("TOPLEFT", right, "TOPLEFT", 0, 0)
-    title.note:SetText("|cff4dc74ddone|r" .. DOT .. "|cfff29919started|r" .. DOT .. "|cff4d99ffquest|r" .. DOT .. "|cff9a9a9ato do|r")
+    title.note:SetText("|cffffffffnext|r" .. DOT .. "|cff4dc74ddone|r" .. DOT .. "|cfff29919started|r" .. DOT
+      .. "|cff4d99ffquest|r" .. DOT .. "|cff9a9a9ato do|r")
+
+    -- Under the title: a sentence about what is shown, and the zoom.
+    local story = label(right, "dim")
+    story:SetPoint("TOPLEFT", right, "TOPLEFT", 4, -HEADER_HEIGHT - 6)
+    story:SetJustifyH("LEFT")
+    oneLine(story, math.max(50, width - K.ZOOM_WIDTH - 110))
+
     local scroll = scrollPane(right, "WarkitPathScroll" .. ui.suffix)
-    scroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -HEADER_HEIGHT - 8)
+    scroll:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -HEADER_HEIGHT - K.STORY_HEIGHT - 8)
     scroll:SetPoint("BOTTOMRIGHT", right, "BOTTOMRIGHT", 0, 0)
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(width, 1)
     scroll:SetScrollChild(content)
-    local remark = label(content, "dim")
-    remark:SetWidth(width - 2 * K.SIDE)
+    -- The tree is drawn on a canvas inside the scrolled frame. Zooming scales
+    -- the canvas, and the tree is laid out in the wider room that leaves.
+    local canvas = CreateFrame("Frame", nil, content)
+    canvas:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+    canvas:SetSize(width, 1)
+    local zoom = tonumber(settings().pathsZoom) or 1
+    zoom = math.max(K.ZOOM_MIN, math.min(1, zoom))
+    canvas:SetScale(zoom)
+    local remark = label(canvas, "dim")
     remark:SetJustifyH("LEFT")
+
+    local zoomText = label(right, "tiny", math.floor(zoom * 100 + 0.5) .. "%")
+    zoomText:SetPoint("TOPRIGHT", right, "TOPRIGHT", -4, -HEADER_HEIGHT - 7)
+    local madeSlider, slider = pcall(CreateFrame, "Slider", nil, right)
+    if madeSlider and type(slider) == "table" then
+      pcall(function()
+        slider:SetOrientation("HORIZONTAL")
+        slider:SetSize(K.ZOOM_WIDTH, 14)
+        slider:SetPoint("TOPRIGHT", right, "TOPRIGHT", -40, -HEADER_HEIGHT - 5)
+        local track = slider:CreateTexture(nil, "BACKGROUND")
+        track:SetPoint("LEFT", slider, "LEFT", 0, 0)
+        track:SetPoint("RIGHT", slider, "RIGHT", 0, 0)
+        track:SetHeight(4)
+        fill(track, 0, 0, 0, 0.7)
+        local thumb = slider:CreateTexture(nil, "OVERLAY")
+        thumb:SetSize(8, 14)
+        fill(thumb, 1, 0.82, 0, 1)
+        slider:SetThumbTexture(thumb)
+        slider:SetMinMaxValues(K.ZOOM_MIN, 1)
+        slider:SetValueStep(0.05)
+        if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+        slider:SetValue(zoom)
+        local caption = label(right, "tiny", "Zoom")
+        caption:SetPoint("RIGHT", slider, "LEFT", -8, 0)
+        slider.tip, slider.tipMore = "Zoom", "Drag to make the tree smaller, so more of it fits."
+        slider:SetScript("OnEnter", showTip)
+        slider:SetScript("OnLeave", hideTip)
+        slider:SetScript("OnValueChanged", function(_, value)
+          value = math.floor((tonumber(value) or 1) * 20 + 0.5) / 20
+          value = math.max(K.ZOOM_MIN, math.min(1, value))
+          if value == zoom then return end
+          zoom = value
+          settings().pathsZoom = value < 1 and value or nil
+          canvas:SetScale(zoom)
+          zoomText:SetText(math.floor(zoom * 100 + 0.5) .. "%")
+          pcall(refresh)
+        end)
+      end)
+    end
 
     local lines, cards = {}, {}
     local usedLines, usedCards = 0, 0
@@ -2869,21 +3149,25 @@ do
       usedLines = usedLines + 1
       local texture = lines[usedLines]
       if not texture then
-        texture = content:CreateTexture(nil, "BACKGROUND")
+        texture = canvas:CreateTexture(nil, "BACKGROUND")
         lines[usedLines] = texture
       end
       texture:ClearAllPoints()
-      texture:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+      texture:SetPoint("TOPLEFT", canvas, "TOPLEFT", x, -y)
       texture:SetSize(math.max(1, wide), math.max(1, high))
       fill(texture, colour[1], colour[2], colour[3], 1)
       texture:Show()
     end
 
+    -- A card. Besides what a step holds, spec may have: rows (2 for a title of
+    -- two lines), next (a white frame: the step to take now), dim (faded: a
+    -- reward the player is not interested in), skip (true when a right-click
+    -- may mark it so) and pin (a spot a click shows on the map).
     local function card(x, y, wide, high, spec)
       usedCards = usedCards + 1
       local frame = cards[usedCards]
       if not frame then
-        frame = CreateFrame("Button", nil, content)
+        frame = CreateFrame("Button", nil, canvas)
         local _, edges = box(frame, 0.07, 0.055, 0.04, 0.95, EDGE, 2)
         frame.edges = edges
         frame.wash = frame:CreateTexture(nil, "BORDER")
@@ -2891,6 +3175,25 @@ do
         local glow = frame:CreateTexture(nil, "HIGHLIGHT")
         glow:SetAllPoints(frame)
         fill(glow, 1, 1, 1, 0.08)
+        -- The white frame around the step to take now, just outside the card.
+        frame.mark = {}
+        for side = 1, 4 do
+          local edge = frame:CreateTexture(nil, "OVERLAY")
+          fill(edge, 1, 1, 1, 0.95)
+          frame.mark[side] = edge
+        end
+        frame.mark[1]:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, 4)
+        frame.mark[1]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 4, 4)
+        frame.mark[1]:SetHeight(2)
+        frame.mark[2]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -4, -4)
+        frame.mark[2]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, -4)
+        frame.mark[2]:SetHeight(2)
+        frame.mark[3]:SetPoint("TOPLEFT", frame, "TOPLEFT", -4, 4)
+        frame.mark[3]:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -4, -4)
+        frame.mark[3]:SetWidth(2)
+        frame.mark[4]:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 4, 4)
+        frame.mark[4]:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 4, -4)
+        frame.mark[4]:SetWidth(2)
         frame.icon = frame:CreateTexture(nil, "ARTWORK")
         frame.icon:SetPoint("LEFT", frame, "LEFT", 7, 0)
         frame.title = label(frame, "small")
@@ -2905,10 +3208,21 @@ do
         oneLine(frame.sub)
         -- The thin progress bar along the bottom, under the text.
         frame.bar = rowBar(frame, 5, 100, 4, 3)
+        pcall(frame.RegisterForClicks, frame, "LeftButtonUp", "RightButtonUp")
         frame:SetScript("OnEnter", showTip)
         frame:SetScript("OnLeave", hideTip)
-        frame:SetScript("OnClick", function(self)
-          if self.pickID and findEntry(self.pickID) then
+        frame:SetScript("OnClick", function(self, button)
+          if button == "RightButton" then
+            -- Not interested in this reward, or interested again.
+            if self.skip and self.pickID then
+              local skips = paths.skips()
+              skips[self.pickID] = not skips[self.pickID] or nil
+              hideTip()
+              pcall(refresh)
+            end
+          elseif self.pin then
+            pcall(paths.pin, self.pin)
+          elseif self.pickID and findEntry(self.pickID) then
             selectedID = self.pickID
             selectTab("all")
           elseif self.tab then
@@ -2919,10 +3233,14 @@ do
       end
       local colour = K.STATES[spec.state] or K.TRUNK
       frame:ClearAllPoints()
-      frame:SetPoint("TOPLEFT", content, "TOPLEFT", x, -y)
+      frame:SetPoint("TOPLEFT", canvas, "TOPLEFT", x, -y)
       frame:SetSize(wide, high)
       for _, edge in ipairs(frame.edges) do fill(edge, colour[1], colour[2], colour[3], 1) end
       fill(frame.wash, colour[1], colour[2], colour[3], spec.state == "todo" and 0.05 or 0.16)
+      for _, edge in ipairs(frame.mark) do
+        if spec.next then edge:Show() else edge:Hide() end
+      end
+      pcall(frame.SetAlpha, frame, spec.dim and 0.45 or 1)
       local iconSize = math.min(32, high - 12)
       frame.icon:SetSize(iconSize, iconSize)
       -- A reward's name may take two lines; every other title is one line.
@@ -2940,16 +3258,21 @@ do
       setBar(frame.bar, spec.share, spec.share and (spec.shade or shade(spec.share)) or nil)
       frame.itemID, frame.itemLink, frame.pickID, frame.tab = spec.itemID, spec.itemLink, spec.pickID, spec.tab
       frame.tip, frame.tipMore = spec.tip, spec.tipMore
+      frame.pin, frame.skip = spec.pin, spec.skip
       frame:Show()
     end
 
     -- Draws a tree: the root card on top, and under it one column per entry of
-    -- columns, each { card = its card, steps = the cards under it }. empty is
-    -- said under the root when there are no columns, note under the tree.
-    local function draw(root, columns, empty, note)
+    -- columns, each { card = its card, steps = the cards under it, finished =
+    -- true when nothing is left to do for it }. In every unfinished column the
+    -- step to take now gets a white frame: the first one not done, or the last
+    -- one (the vendor) when all are. empty is said under the root when there
+    -- are no columns, note under the tree, tale in the line under the title.
+    local function draw(root, columns, empty, note, tale)
       usedLines, usedCards = 0, 0
+      story:SetText(tale or "")
       local count = #columns
-      local room = width - K.SIDE
+      local room = width / zoom - K.SIDE
       local perRow = math.max(1, math.floor((room + K.GAP) / (K.MIN_CARD + K.GAP)))
       local across = math.max(1, math.min(perRow, count))
       local wide = math.max(K.MIN_CARD, math.min(K.MAX_CARD, math.floor((room - (across - 1) * K.GAP) / across)))
@@ -2983,8 +3306,16 @@ do
             local bottom = rail + K.THICK + K.STEM
             card(x, bottom, wide, K.REWARD_HEIGHT, column.card)
             bottom = bottom + K.REWARD_HEIGHT
-            for _, step in ipairs(column.steps) do
-              line(centre, bottom, K.THICK, K.STEM, K.STATES[step.state] or K.TRUNK)
+            local now
+            if not column.finished then
+              for place, step in ipairs(column.steps) do
+                if not now and step.state ~= "done" then now = place end
+              end
+              now = now or #column.steps
+            end
+            for place, step in ipairs(column.steps) do
+              step.next = place == now
+              line(centre, bottom, K.THICK, K.STEM, step.next and K.NEXT or K.STATES[step.state] or K.TRUNK)
               bottom = bottom + K.STEM
               card(x, bottom, wide, K.STEP_HEIGHT, step)
               bottom = bottom + K.STEP_HEIGHT
@@ -3005,7 +3336,8 @@ do
       end
       if note and note ~= "" then
         remark:ClearAllPoints()
-        remark:SetPoint("TOPLEFT", content, "TOPLEFT", origin, -y - 14)
+        remark:SetPoint("TOPLEFT", canvas, "TOPLEFT", origin, -y - 14)
+        remark:SetWidth(math.max(50, room - K.SIDE))
         remark:SetText(note)
         remark:Show()
         y = y + 40
@@ -3013,13 +3345,55 @@ do
 
       for index = usedLines + 1, #lines do lines[index]:Hide() end
       for index = usedCards + 1, #cards do cards[index]:Hide() end
-      content:SetHeight(math.max(1, y + 10))
+      canvas:SetSize(width / zoom, math.max(1, y + 10))
+      content:SetSize(width, math.max(1, (y + 10) * zoom))
     end
 
     -- The steps of a reward, or none when they cannot be worked out.
     local function steps(item, data, state, skipRank)
       local made, found = pcall(stepsOf, item, data, state, skipRank)
       return made and type(found) == "table" and found or {}
+    end
+
+    -- "3 pieces", "1 piece".
+    local function amountOf(count, one, many)
+      return count .. " " .. (count == 1 and one or many)
+    end
+
+    -- The column of a reward: its card and its steps. lead is what the card's
+    -- lower line starts with (the slot, the item level). had is "Worn" or
+    -- "Owned" for a piece the character already has, which needs no steps.
+    local function rewardColumn(entry, lead, data, state, skipRank, had)
+      local a = entry.a
+      local status, whole = statusText(entry), rewardState(entry)
+      local _, _, _, _, part, colour = statusOf(entry)
+      if had then
+        status, whole, part, colour = (had == "Worn" and "|cff808080" or "|cff40ff40") .. had .. "|r", "done", 1, BAR_COLOURS.ready
+      end
+      return {
+        card = {
+          title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
+          share = part, shade = colour, dim = a.skipped and not had, skip = not had,
+          sub = "|cffa89c88" .. lead .. "|r  " .. status,
+          tipMore = not had and (a.skipped and "Right-click: interested again." or "Click: open it on the All Gear tab. Right-click: not interested.")
+            or nil,
+        },
+        steps = had and {} or steps(entry.item, data, state, skipRank),
+        finished = had ~= nil or a.questDone == true or a.skipped == true,
+        skipped = a.skipped == true and not had,
+      }
+    end
+
+    -- Rewards the player is not interested in go last.
+    local function interestedFirst(columns)
+      local sorted = {}
+      for _, column in ipairs(columns) do
+        if not column.skipped then sorted[#sorted + 1] = column end
+      end
+      for _, column in ipairs(columns) do
+        if column.skipped then sorted[#sorted + 1] = column end
+      end
+      return sorted
     end
 
     -- The tree of a gear slot. s is its record from buildSlots.
@@ -3036,49 +3410,47 @@ do
       end
       local columns = {}
       for _, entry in ipairs(s and s.entries or {}) do
-        local _, _, _, _, part, colour = statusOf(entry)
-        columns[#columns + 1] = {
-          card = {
-            title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id,
-            state = rewardState(entry), rows = 2, share = part, shade = colour,
-            sub = "|cffa89c88" .. entry.item.ilvl .. " (+" .. entry.delta .. ")|r  " .. statusText(entry),
-          },
-          steps = steps(entry.item, data, state),
-        }
+        columns[#columns + 1] = rewardColumn(entry, entry.item.ilvl .. " (+" .. entry.delta .. ")", data, state)
+      end
+      -- The sentence under the title: how many upgrades, and the one to go for.
+      local tale = ""
+      local first = s and s.featured or nil
+      if s and #columns == 0 then
+        tale = "Nothing from PvP beats what you wear in this slot."
+      elseif s then
+        tale = amountOf(#columns + (s.more or 0), "upgrade", "upgrades") .. " from PvP."
+        local text = first and statusOf(first) or nil
+        if text == "Ready" then
+          tale = tale .. " Ready to buy: " .. nameOf(first.item) .. "|cffa89c88.|r"
+        elseif text == "Quest" then
+          tale = tale .. " From a quest: " .. nameOf(first.item) .. "|cffa89c88.|r"
+        elseif text and string.find(text, "%%$") then
+          tale = tale .. " Closest: " .. nameOf(first.item) .. "|cffa89c88, " .. text .. " of its price.|r"
+        end
       end
       title.text:SetText(slot.label .. " Upgrades")
       draw({
         title = worn and worn.link or "Nothing worn", icon = worn and worn.id and itemIcon(worn.id) or texture,
         sub = sub(slot.label, worn and ("you wear item level " .. (worn.ilvl or "?")) or "the slot is empty"),
         itemLink = worn and worn.link or nil,
-      }, columns,
+      }, interestedFirst(columns),
         s and "Nothing from PvP beats what you wear in this slot." or "Reward data is missing (Data.lua did not load).",
-        s and s.more and s.more > 0 and ("... and " .. s.more .. " lower ones on the All Gear tab.") or nil)
+        s and s.more and s.more > 0 and ("... and " .. s.more .. " lower ones on the All Gear tab.") or nil, tale)
     end
 
-    -- The column of a piece of gear in the tree of a rank or a battleground:
-    -- its slot, item level and status, and its steps unless it is already had.
+    -- The column of a piece of gear in the tree of a rank or a battleground.
     local function gearColumn(entry, data, state, skipRank)
-      local status, whole
-      local part, colour = 1, BAR_COLOURS.ready
-      local had = entry.worn or owned(entry.id)
-      if entry.worn then
-        status, whole = "|cff808080Worn|r", "done"
-      elseif had then
-        status, whole = "|cff40ff40Owned|r", "done"
-      else
-        status, whole = statusText(entry), rewardState(entry)
-        local _
-        _, _, _, _, part, colour = statusOf(entry)
+      local had = entry.worn and "Worn" or owned(entry.id) and "Owned" or nil
+      return rewardColumn(entry, (entry.slot and (entry.slot.label .. "  ") or "") .. entry.item.ilvl, data, state, skipRank, had)
+    end
+
+    -- How many of a tree's columns the character already has.
+    local function hadOf(columns)
+      local count = 0
+      for _, column in ipairs(columns) do
+        if column.finished and not column.skipped and #column.steps == 0 then count = count + 1 end
       end
-      return {
-        card = {
-          title = nameOf(entry.item), icon = itemIcon(entry.id), itemID = entry.id, pickID = entry.id, state = whole, rows = 2,
-          share = part, shade = colour,
-          sub = "|cffa89c88" .. (entry.slot and (entry.slot.label .. "  ") or "") .. entry.item.ilvl .. "|r  " .. status,
-        },
-        steps = had and {} or steps(entry.item, data, state, skipRank),
-      }
+      return count
     end
 
     -- The tree of a battleground: the battleground with the character's
@@ -3092,6 +3464,10 @@ do
       local name, standing, points, part = paths.repOf(key, state)
       local wanted = standing and (STANDING_NAMES[standing] or ("standing " .. standing)) or nil
       local held = state.marks[key] or 0
+      local had = hadOf(columns)
+      local tale = amountOf(#columns, "piece", "pieces") .. " your character can use"
+        .. (had > 0 and (", " .. had .. " of them yours already") or "") .. "."
+        .. (name and wanted and (" You are " .. wanted .. " with " .. name .. ".") or "")
       title.text:SetText(place .. " Rewards")
       draw({
         title = "|cfff2ede6" .. place .. "|r", icon = markIcon(key) or TAB_ICONS.rep, tab = "rep",
@@ -3101,7 +3477,7 @@ do
         tipMore = (name and wanted and ("You are " .. wanted .. " with " .. name .. ". ") or "")
           .. "You hold " .. held .. (held == 1 and " Mark of Honor" or " Marks of Honor") .. " of this battleground. "
           .. "Click for the Reputation tab.",
-      }, columns, "This battleground has no gear your character can use.", nil)
+      }, interestedFirst(columns), "This battleground has no gear your character can use.", nil, tale)
     end
 
     -- The tree of a rank: what the game gives for the rank, then the gear that
@@ -3123,7 +3499,7 @@ do
               sub = sub("Rank reward"), state = have and have >= rank and "done" or "todo", share = rankShare(rank, state),
               tip = reward.text, tipMore = "The game lists this for reaching rank " .. rank .. ".",
             },
-            steps = {},
+            steps = {}, finished = true,
           }
         end
       end
@@ -3131,6 +3507,12 @@ do
         columns[#columns + 1] = gearColumn(entry, data, state, true)
       end
       local points = RANK_TOTALS[rank]
+      local tale = (have and have >= rank) and "You have reached this rank." or ""
+      if tale == "" and points then
+        tale = "Takes " .. number(points) .. " Rank Points in total"
+          .. (state.rankPoints and ("; you have " .. number(state.rankPoints)) or "") .. "."
+      end
+      tale = tale .. " " .. amountOf(#gear, "piece", "pieces") .. " for your character need it."
       title.text:SetText("Rewards of Rank " .. rank)
       draw({
         title = rankName(rank, state.side), atlas = K.BADGE .. rank, icon = TAB_ICONS.rank, tab = "rank",
@@ -3139,7 +3521,7 @@ do
         tip = "PvP rank " .. rank .. ": " .. rankName(rank, state.side),
         tipMore = (points and ("Reached at " .. number(points) .. " Rank Points in total. ") or "")
           .. (have and ("You are rank " .. have .. ". ") or "") .. "Click for the Honor & Rank tab.",
-      }, columns, "Nothing is listed for this rank.", nil)
+      }, interestedFirst(columns), "Nothing is listed for this rank.", nil, tale)
     end
 
     local shown
@@ -3161,7 +3543,10 @@ do
         end
         chosen = chosen or 1
       end
-      for index, row in ipairs(rows) do
+
+      -- The gear slots: the status of each slot's reward to go for. A slot
+      -- that nothing from PvP can better has a tick.
+      for index, entry in ipairs(slotEntries) do
         local s = slots and slots[index] or nil
         local slot = SLOTS[index]
         local texture = api(nil, "GetInventoryItemTexture", "player", slot.equip[1])
@@ -3169,11 +3554,13 @@ do
           local _, empty = api(nil, "GetInventorySlotInfo", slot.slotName)
           texture = empty
         end
-        row.icon:SetTexture(texture or QUESTION_ICON)
-        local entry = s and s.featured or nil
-        row.value:SetText(statusText(entry))
-        showBar(row.bar, entry)
-        if not rank and not ground and index == chosen then row.pick:Show() else row.pick:Hide() end
+        local first = s and s.featured or nil
+        local _, _, _, _, part, colour = statusOf(first)
+        showEntry(entry, {
+          icon = texture, value = statusText(first), share = part, colour = colour,
+          note = first and (statusText(first) .. "  " .. nameOf(first.item)) or "Nothing from PvP beats what you wear.",
+          picked = not rank and not ground and index == chosen, done = s ~= nil and first == nil,
+        })
       end
       -- The battlegrounds: how many pieces each has for the character, and a
       -- bar of the reputation from Neutral to Exalted.
@@ -3181,24 +3568,28 @@ do
       for _, key in ipairs(MARK_ORDER) do
         local made, gear = pcall(paths.gearOf, key, state)
         grounds[key] = made and type(gear) == "table" and gear or {}
-        local row = groundRows[key]
         local amount = #grounds[key]
-        row.icon:SetTexture(markIcon(key) or QUESTION_ICON)
-        row.value:SetText(amount > 0 and ("|cffa89c88" .. amount .. (amount == 1 and " item" or " items") .. "|r") or "")
-        local _, _, _, part = paths.repOf(key, state)
-        setBar(row.bar, part or 0, shade(part or 0))
-        if key == ground then row.pick:Show() else row.pick:Hide() end
+        local _, standing, _, part = paths.repOf(key, state)
+        showEntry(groundEntries[key], {
+          icon = markIcon(key), value = amount > 0 and ("|cffa89c88" .. amountOf(amount, "item", "items") .. "|r") or "",
+          note = (standing and ((STANDING_NAMES[standing] or "") .. DOT) or "") .. amountOf(amount, "item", "items"),
+          share = part or 0, colour = shade(part or 0), picked = key == ground, done = standing ~= nil and standing >= 8,
+        })
       end
+      -- The ranks: a tick on each one reached.
       local counts = gearByRank(state)
       local mine = tonumber(state.rank) or 0
-      for step, row in ipairs(rankRows) do
-        row.label:SetText(step .. "  " .. rankName(step, state.side))
-        if state.rank and step <= mine then tint(row.label, GOLD) else row.label:SetTextColor(0.95, 0.93, 0.9) end
+      for step, entry in ipairs(rankEntries) do
         local amount = counts[step]
-        row.value:SetText(amount and ("|cffa89c88" .. amount .. (amount == 1 and " item" or " items") .. "|r") or "")
         local part = rankShare(step, state)
-        setBar(row.bar, part, shade(part))
-        if step == rank then row.pick:Show() else row.pick:Hide() end
+        local reachedIt = state.rank ~= nil and step <= mine
+        showEntry(entry, {
+          atlas = K.BADGE .. step, icon = TAB_ICONS.rank, label = step .. "  " .. rankName(step, state.side), gold = reachedIt,
+          value = amount and ("|cffa89c88" .. amountOf(amount, "item", "items") .. "|r") or "",
+          note = (RANK_TOTALS[step] and (number(RANK_TOTALS[step]) .. " Rank Points") or "")
+            .. (amount and (DOT .. amountOf(amount, "item", "items")) or ""),
+          share = part, colour = shade(part), picked = step == rank, done = reachedIt,
+        })
       end
 
       if rank then

@@ -86,7 +86,9 @@ Any other script can read the file too: it is plain, flat Lua.
     hold, or Best when nothing beats what you wear). Pick a slot and see its upgrades as a tree: what you wear on
     top, each reward under it, and under each reward the steps to it (rank, standing, honor, marks, gold, vendor
     or quest), each with a progress bar and coloured by how far you are. Pick a battleground or a rank in the same
-    list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks.
+    list to see the gear that battleground's vendor and quests give, or the rewards that rank unlocks. The step
+    to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
+    the world map. The list can be rows or a grid of icons, its parts fold, and a slider zooms the tree out.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
     equipped, each with its price and what you still need, next to what you wear in that slot.
   - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
