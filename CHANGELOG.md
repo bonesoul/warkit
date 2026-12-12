@@ -10,13 +10,13 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 - Paths tab: pick a gear slot on the left and see its upgrades as a tree on the right. What you wear is on top,
   each reward hangs under it, and under each reward are the steps to it in order: the rank or standing it needs,
   the pieces to hold, the honor, marks and gold to save, and where to buy it or which quest gives it. A step is
-  green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the details;
-  click a reward to open it on the All Gear tab. The list also has the 14 ranks: pick one to see the rewards it
-  unlocks for you, each with its steps.
+  green when done, orange when started, blue for a quest and grey when still to do. Hover a step for the
+  details. The list also has the 14 ranks, each with its badge: pick one to see the rewards it unlocks for you,
+  each with its steps. A click on a rank step opens that rank.
 - The step to take now has a white frame in every column of a Paths tree: the first step not done yet, or the
   vendor when everything is ready.
 - Right-click a reward on the Paths tab when you are not interested in it. It fades, moves to the end, shows
-  "Skipped" on every tab and is no longer a slot's reward to go for. Right-click it again to bring it back.
+  "Skipped" and is no longer a slot's reward to go for. Right-click it again to bring it back.
 - Click a battleground vendor's card on the Paths tab to close the window and open the world map at the vendor,
   with the game's own pin on the spot.
 - The Paths list can be shown as a grid of icons (the two small buttons above it), and each of its three
@@ -39,25 +39,26 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 - Quest rewards know whether you already did the quest, as the game itself tells it. On the Paths tab a quest
   card says "Completed" in green, "In your quest log" in orange, or stays blue when you have not started it.
-  A reward whose quest you already completed is shown as done, in green with "Quest done", on every tab and is
-  no longer counted as a quest reward waiting for you, since a quest gives its reward only once.
+  A reward whose quest you already completed is shown as done, in green with "Quest done", and is no longer
+  counted as a quest reward waiting for you, since a quest gives its reward only once.
 
 ### Changed
 
-- The Gear tab is gone: the Paths tab does its job.
-- The window opens on a new Overview tab. It has what was on the left of Honor & Rank (your rank and Rank
+- The window has six tabs: Overview, Paths, Reputation, Changelog, Settings and About. The Gear, All Gear and
+  Honor & Rank tabs are gone: Overview and Paths do their job.
+- The window opens on the new Overview tab. It has what was on the left of Honor & Rank (your rank and Rank
   Points, the next rank's rewards, your progress and Marks of Honor), and beside it the upgrades to go for next,
-  your standing with the four battleground factions, and your gear in short.
-- Honor & Rank now shows the ladder of ranks on the left and the chosen rank's rewards on the right.
+  your standing with the four battleground factions, and your gear in short. A click on an upgrade opens its
+  slot on the Paths tab.
+- The Guide tab is now the About tab, the last one: the addon's version, author and source, the guild it comes
+  from with its website, the commands, and where the data comes from. An address can be copied: click it and
+  press Ctrl+C.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
   `/warkit summary`.
 - Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of
   Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.
 - The bottom line of the window and the Reputation tab show the same icons next to their numbers.
-- The rank ladder shows each rank's badge next to its name.
-- Click a rank in the ladder to list its rewards under it: the actual pieces you can use, each with its slot and
-  how close you are to buying it. A click on a piece that is an upgrade opens it on the All Gear tab.
 - Every reward row has a progress bar under its text, as wide as the share of the price you hold: red, then
   orange, then yellow as you get closer, green when it is ready to buy and blue for a quest reward.
 

@@ -19,25 +19,13 @@ It saves what you spend to get PvP gear, and what you already have:
 
 ## Screenshots
 
-The window has eight tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
-These are taken in game on a level 60 Horde rogue; the Overview tab, which the window opens on, and the Paths
-tab are newer than these pictures.
-
-**All Gear**: every reward that beats what you wear, slot by slot, next to what you wear in the chosen slot.
-
-![The All Gear tab](assets/screenshots/all-gear.jpg)
-
-**Honor & Rank**: the ladder of all 14 ranks and the pieces each rank unlocks for you. Your rank, Rank Points and the next rank's rewards, on the left of this picture, are now on the Overview tab.
-
-![The Honor & Rank tab](assets/screenshots/honor-rank.jpg)
+The window has six tabs, and its bottom line shows your honor, Marks of Honor and rank on every one of them.
+These are taken in game on a level 60 Horde rogue; the Overview tab, which the window opens on, the Paths tab
+and the About tab are newer than these pictures.
 
 **Reputation**: your standing with the four battleground factions and the rewards each standing opens.
 
 ![The Reputation tab](assets/screenshots/reputation.jpg)
-
-**Guide**: what the statuses mean, where rewards come from, and the commands.
-
-![The Guide tab](assets/screenshots/guide.jpg)
 
 **Changelog**: what changed in each version.
 
@@ -92,14 +80,11 @@ Any other script can read the file too: it is plain, flat Lua.
     to take now has a white frame. Right-click a reward you are not interested in; click a vendor to pin it on
     the world map. The list can be rows or a grid of icons, its parts fold, and a slider zooms the tree out.
     The rewards can also be shown as a plain list, one row each with its next step.
-  - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
-    equipped, each with its price and what you still need, next to what you wear in that slot.
-  - **Honor & Rank**: the ladder of all 14 ranks with what each gives and how much of your gear needs it. Click
-    a rank to list its rewards beside the ladder.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
-  - **Guide**: what the statuses mean.
   - **Changelog**: what changed in each version.
   - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
+  - **About**: the addon's version, author and source, the guild it comes from, the commands, and where the
+    data comes from.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
 - `/warkit summary` prints a short summary in chat: title, Honor Points, kills, battleground reputations, marks,
