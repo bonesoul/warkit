@@ -1,0 +1,66 @@
+# Development
+
+## Reward data
+
+The window reads `Warkit/Data.lua`, a generated file that is committed to the repository and
+shipped in the zip. Nothing is fetched while you play.
+
+- Which items the honor and battleground vendors sell, for which side and class, their honor and mark costs
+  and the battleground quests come from [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT
+  License, Copyright (c) AllTheThings WoW Addon).
+- Item facts, gold prices and required standings come from the WoW Forever client tables, read through
+  [wago.tools](https://wago.tools). The game client is never downloaded.
+- PvP ranks are a short hand-kept table in `tools/builddata/rules.go`.
+
+AllTheThings has the honor vendor prices for one side only; the other side's pieces take the price of their
+counterpart in the same slot and are marked `mirrored`. Every price is checked against the client's own cost
+table. Prices can change with a game update, so the vendor is the final word.
+
+To regenerate the file (Go 1.22 or later):
+
+```
+cd tools/builddata
+go run . -report
+```
+
+`-cache <folder>` keeps the downloads for later runs. The "Update data" workflow does the same every week, or
+when started by hand, and commits the file to `develop` only when it changed. To test a change, copy the addon
+folder into `Interface\AddOns` and `/reload`; no release is needed.
+
+## Repository layout
+
+- `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the scanner that saves your data
+  (`Warkit.lua`), the reward data (`Data.lua`), the list of changes (`Changelog.lua`) and the window (`UI.lua`).
+- `README.md`: the page for players.
+- `CHANGELOG.md`: what changed in each version.
+- `docs/`: this file, and [saved-file.md](saved-file.md) on the file Warkit saves.
+- `assets/screenshots/`: the pictures of the window shown in the README.
+- `tools/builddata/`: the Go program that writes `Data.lua`.
+- `tools/buildchangelog/`: the Go program that writes `Changelog.lua` from `CHANGELOG.md`.
+- `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
+- `.github/workflows/release.yml`: the release build.
+- `.github/workflows/update-data.yml`: regenerates the reward data.
+
+## Changelog
+
+`CHANGELOG.md` lists what changed in each version, newest first. Add a line under `## Unreleased` with every
+change a player can notice, then run `go run .` in `tools/buildchangelog`: it writes `Warkit/Changelog.lua`,
+which the window's Changelog tab shows.
+
+## Releasing
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) on every push to `master`:
+
+1. Bump `## Version:` in `Warkit/Warkit.toc` (and `VERSION` in the `.lua`) on
+   `develop`.
+2. In `CHANGELOG.md`, rename `## Unreleased` to `## <version> - <date>`, then run `go run .` in
+   `tools/buildchangelog` and commit the new `Warkit/Changelog.lua`.
+3. Merge `develop` into `master` and push.
+4. CI builds the zip, creates the `v<version>` GitHub release with the zip attached and that version's part of
+   `CHANGELOG.md` as its notes, and uploads the same file to CurseForge (needs the `CF_API_TOKEN` repository
+   secret and `## X-Curse-Project-ID:` in the `.toc`).
+
+If the version tag already exists, the run is skipped. No zip is committed to the repository.
+
+The zip holds only the addon folder, with `README.md` and `CHANGELOG.md` beside its files. The skill file and
+`docs/` stay in the repository.
