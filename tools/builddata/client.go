@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -15,14 +16,15 @@ import (
 var errNoRanks = errors.New("RenownRewards: no \"Rank N Rewards\" rows; the table layout may have changed")
 
 // clientSets returns the members of every item set of the ItemSet table, in
-// the table's order.
-func clientSets(build string) ([][]int, error) {
+// the table's order, and the name of each.
+func clientSets(build string) ([][]int, []string, error) {
 	rows, err := table(build, "ItemSet")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(rows, func(a, b int) bool { return rows[a].num("ID") < rows[b].num("ID") })
 	var sets [][]int
+	var names []string
 	for _, r := range rows {
 		var members []int
 		for column := range r {
@@ -35,9 +37,10 @@ func clientSets(build string) ([][]int, error) {
 		sort.Ints(members)
 		if len(members) > 0 {
 			sets = append(sets, members)
+			names = append(names, r["Name_lang"])
 		}
 	}
-	return sets, nil
+	return sets, names, nil
 }
 
 // clientStock returns, per vendor, the items the client says it sells. The
@@ -162,4 +165,153 @@ func clientFactionSides(build string) (map[int]string, error) {
 		return nil, errors.New("Faction: no faction under Alliance Forces or Horde Forces; the table layout may have changed")
 	}
 	return out, nil
+}
+
+// sideWords is the client's own wording for the two sides: the rank titles
+// only one side has, and the sides' names.
+type sideWords struct {
+	Titles []string          // every rank title, longest first
+	Side   map[string]string // title or side name -> "H" or "A"; a title both sides have is absent
+	Names  []string          // the sides' names
+}
+
+// clientSideWords reads the rank titles and the sides' names from GlobalStrings.
+func clientSideWords(build string) (*sideWords, error) {
+	rows, err := table(build, "GlobalStrings")
+	if err != nil {
+		return nil, err
+	}
+	out := &sideWords{Side: map[string]string{}}
+	sides := map[string]map[string]bool{}
+	for _, r := range rows {
+		tag, text := r["BaseTag"], strings.TrimSpace(r["TagText_lang"])
+		if text == "" {
+			continue
+		}
+		if side := sideNameTags[tag]; side != "" {
+			out.Names = append(out.Names, text)
+			out.Side[text] = side
+			continue
+		}
+		if m := rankTitleTag.FindStringSubmatch(tag); m != nil {
+			if sides[text] == nil {
+				sides[text] = map[string]bool{}
+				out.Titles = append(out.Titles, text)
+			}
+			sides[text][map[string]string{"0": "H", "1": "A"}[m[1]]] = true
+		}
+	}
+	for title, of := range sides {
+		if len(of) == 1 {
+			for side := range of {
+				out.Side[title] = side
+			}
+		}
+	}
+	if len(out.Titles) == 0 || len(out.Names) != 2 {
+		return nil, errors.New("GlobalStrings: the rank titles or the sides' names are missing; the table layout may have changed")
+	}
+	sort.SliceStable(out.Titles, func(a, b int) bool {
+		if len(out.Titles[a]) != len(out.Titles[b]) {
+			return len(out.Titles[a]) > len(out.Titles[b])
+		}
+		return out.Titles[a] < out.Titles[b]
+	})
+	sort.Strings(out.Names)
+	return out, nil
+}
+
+// of returns the side a name is worded for: "H", "A", or "" when its words
+// do not say. A name that opens with a title is a set's ("Warlord's
+// Battlegear"); elsewhere the title stands as a word of its own.
+func (w *sideWords) of(name string) string {
+	padded := " " + name + " "
+	for _, title := range w.Titles {
+		if strings.Contains(padded, " "+title+"'s ") {
+			return w.Side[title] // the longest title in the name decides, also when both sides have it
+		}
+	}
+	found := ""
+	for _, side := range w.Names {
+		if strings.Contains(padded, " "+side+" ") {
+			if found != "" {
+				return ""
+			}
+			found = w.Side[side]
+		}
+	}
+	return found
+}
+
+// spot is where the client says a vendor stands: a zone map and the place on
+// it, in hundredths of the map.
+type spot struct {
+	Map  string // the zone's name as a token: "THE_BARRENS"
+	X, Y float64
+}
+
+// clientSpots reads where each vendor stands. A vendor row of the appearance
+// collection carries a world position; UiMapAssignment gives the world
+// rectangle of each zone map, which turns it into a place on that map.
+func clientSpots(build string) (map[int]spot, error) {
+	sold, err := table(build, "CollectableSourceVendorSparse")
+	if err != nil {
+		return nil, err
+	}
+	assigned, err := table(build, "UiMapAssignment")
+	if err != nil {
+		return nil, err
+	}
+	maps, err := table(build, "UiMap")
+	if err != nil {
+		return nil, err
+	}
+	mapName := map[int]string{}
+	for _, r := range maps {
+		mapName[r.num("ID")] = r["Name_lang"]
+	}
+	dec := func(r row, key string) float64 {
+		value, _ := strconv.ParseFloat(strings.TrimSpace(r[key]), 64)
+		return value
+	}
+	out := map[int]spot{}
+	for _, r := range sold {
+		npc, area := r.num("CreatureID"), r.num("AreaTableID")
+		if _, done := out[npc]; done || npc == 0 || area == 0 {
+			continue
+		}
+		x, y := dec(r, "VendorPosition_0"), dec(r, "VendorPosition_1")
+		for _, a := range assigned {
+			if a.num("MapID") != r.num("VendorMapID") || a.num("AreaID") != area {
+				continue
+			}
+			x0, y0, x1, y1 := dec(a, "Region_0"), dec(a, "Region_1"), dec(a, "Region_3"), dec(a, "Region_4")
+			name := mapName[a.num("UiMapID")]
+			if name == "" || x < x0 || x > x1 || y < y0 || y > y1 || x1 == x0 || y1 == y0 {
+				continue
+			}
+			// The map's width runs along the world's y axis, its height along x,
+			// both from the high end.
+			u := dec(a, "UiMin_0") + (y1-y)/(y1-y0)*(dec(a, "UiMax_0")-dec(a, "UiMin_0"))
+			v := dec(a, "UiMin_1") + (x1-x)/(x1-x0)*(dec(a, "UiMax_1")-dec(a, "UiMin_1"))
+			out[npc] = spot{Map: mapToken(name), X: math.Round(u*1000) / 10, Y: math.Round(v*1000) / 10}
+			break
+		}
+	}
+	return out, nil
+}
+
+// mapToken turns a zone's name into the token the data file uses:
+// "The Barrens" -> "THE_BARRENS".
+func mapToken(name string) string {
+	var b strings.Builder
+	for _, c := range strings.ToUpper(name) {
+		switch {
+		case c >= 'A' && c <= 'Z' || c >= '0' && c <= '9':
+			b.WriteRune(c)
+		case c == ' ' || c == '-':
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
 }

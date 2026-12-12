@@ -1,30 +1,39 @@
 package main
 
+import "fmt"
+
 // Which vendor sells an item, and to which side, as far as the client tables
-// say. The tables hold no vendor price list, but three things in them bear on
+// say. The tables hold no vendor price list, but four things in them bear on
 // the question: the reputation an item needs (its faction belongs to a side),
-// the races an item allows, and the vendor lists of the appearance collection
-// (clientStock), which name every vendor of an item that has an appearance.
+// the races an item allows, the vendor lists of the appearance collection
+// (clientStock), which name every vendor of an item that has an appearance,
+// and the client's own wording: a rank title only one side has, in the name
+// of an item or of its set (clientSideWords).
 
 // tableFacts is what the client tables say about where items are sold.
 type tableFacts struct {
 	Side    map[int]string // item -> "H", "A" or "" (both); absent: the tables do not say
 	How     map[int]string // item -> the rule that gave its side
 	Vendors map[int][]int  // item -> the named vendors of pvpVendors that sell it, in list order
+	Clashes []string       // where two rules give an item different sides
 }
 
 // tableSides works out side and vendor for the honor and battleground vendor
 // items of the data. factionSide is clientFactionSides, stock is clientStock,
-// sets is clientSets.
-func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]map[int]bool, sets [][]int) *tableFacts {
+// sets is clientSets with setNames the name of each, words is clientSideWords.
+func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]map[int]bool, sets [][]int, setNames []string, words *sideWords) *tableFacts {
 	out := &tableFacts{Side: map[int]string{}, How: map[int]string{}, Vendors: map[int][]int{}}
 	wanted := func(id int) bool {
 		it := items[id]
 		return it != nil && (it.Source == "honor" || it.Source == "rep")
 	}
 	set := func(id int, side, how string) {
-		if _, done := out.Side[id]; !done {
+		old, done := out.Side[id]
+		if !done {
 			out.Side[id], out.How[id] = side, how
+		} else if old != side && old != "" {
+			out.Clashes = append(out.Clashes, fmt.Sprintf("item %d %q: %s by its %s, %s by its %s",
+				id, items[id].Name, sideName[old], out.How[id], sideName[side], how))
 		}
 	}
 
@@ -92,7 +101,27 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 		}
 	}
 
-	// 3. A vendor that is not listed, all of whose items of a known side are of
+	// 3. The client's wording: a set named after one side's rank title, then
+	// an item named after one, or after a side.
+	for i, members := range sets {
+		if side := words.of(setNames[i]); side != "" {
+			for _, id := range members {
+				if wanted(id) {
+					set(id, side, "set's name")
+				}
+			}
+		}
+	}
+	for _, id := range sortedItems(items) {
+		if !wanted(id) {
+			continue
+		}
+		if side := words.of(items[id].Name); side != "" {
+			set(id, side, "name")
+		}
+	}
+
+	// 4. A vendor that is not listed, all of whose items of a known side are of
 	// one side, is that side's vendor: its other items are that side's too.
 	guessed := map[int]string{}
 	for _, npc := range sortedInts(stock) {
@@ -117,11 +146,11 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 			continue
 		}
 		if side, ok := sidesOf(id, guessed); ok {
-			set(id, side, "unnamed vendor")
+			set(id, side, "unlisted vendor")
 		}
 	}
 
-	// 4. A set is one side's: its members take the side of those already known.
+	// 5. A set is one side's: its members take the side of those already known.
 	for _, members := range sets {
 		seen := map[string]bool{}
 		for _, id := range members {
@@ -135,7 +164,7 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 		for side := range seen {
 			for _, id := range members {
 				if wanted(id) {
-					set(id, side, "set")
+					set(id, side, "set-mates")
 				}
 			}
 		}
@@ -164,6 +193,42 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 		}
 		if len(found) > 0 {
 			out.Vendors[id] = found
+		}
+	}
+	return out
+}
+
+// sideName is a side in words.
+var sideName = map[string]string{"H": "the Horde", "A": "the Alliance", "": "both sides"}
+
+// ruleVendors returns the vendors the rules of rules.go give an item the
+// client's vendor tables do not list, such as one without an appearance: a
+// battleground's supply officer for a battleground item, and the hall vendor
+// of its kind for a rank reward. officer says whether a hall item is an
+// accessory of a rank. One vendor for each side the item is sold to, the
+// Horde's first.
+func ruleVendors(it *item, officer bool) []int {
+	kind := ""
+	switch {
+	case it.Source == "rep":
+		kind = "bg"
+	case it.Source == "honor" && it.Kind == "mount":
+		kind = "mounts"
+	case it.Source == "honor" && officer:
+		kind = "officer"
+	default:
+		return nil
+	}
+	var out []int
+	for _, side := range []string{"H", "A"} {
+		if it.Side != "" && it.Side != side {
+			continue
+		}
+		for _, v := range pvpVendors {
+			if v.Kind == kind && v.Side == side && (kind != "bg" || v.BG == it.BG) {
+				out = append(out, v.ID)
+				break
+			}
 		}
 	}
 	return out
