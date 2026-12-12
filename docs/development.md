@@ -12,18 +12,24 @@ shipped in the zip. Nothing is fetched while you play.
   [wago.tools](https://wago.tools) as CSV exports. The game client is never downloaded.
 - PvP ranks come from the client's `RenownRewards` table, which lists what each of the 14 ranks unlocks
   ("Rank 8 Rewards": "Elite Wrist Upgrade"). `rules.go` says which items each of those lines stands for.
-- Which vendor sells an item, and to which side, is asked of the client tables first (`derive.go`). An item's
-  side comes from the faction it needs standing with (the `Faction` table puts each battleground faction under
-  Alliance Forces or Horde Forces), from the races it allows, or from the vendors that sell it: the vendor
-  tables of the appearance collection name every vendor of an item that has an appearance. Where the tables
-  say nothing, AllTheThings' word stands: items without an appearance and without a faction, such as
-  consumables, trinkets, mounts and battle standards, and about half of the epic set pieces. Where both speak,
-  the builder reports each difference and uses the tables.
+- To which side an item is sold is asked of the client tables first (`derive.go`). It comes from the faction
+  the item needs standing with (the `Faction` table puts each battleground faction under Alliance Forces or
+  Horde Forces), from the races it allows, from the vendors that sell it (the vendor tables of the appearance
+  collection name every vendor of an item that has an appearance), or from the client's own wording: a set or
+  an item named after a rank title only one side has ("Warlord's Battlegear", "Scout's Medallion"), as the
+  `GlobalStrings` table lists the titles of each side. Where the tables say nothing, AllTheThings' word stands:
+  about fifty battleground vendor items without an appearance, a faction or a telling name, such as
+  consumables and rings. Where both speak, the builder reports each difference and uses the tables.
+- Which vendor sells an item comes from the same vendor tables. For an item they do not list, `rules.go`
+  decides: a battleground item is sold by the supply officer of its battleground and side, a mount by the
+  hall's mount vendor, an accessory of a rank by the hall's officer accessory vendor. AllTheThings is compared.
 - An item sold to both sides has a vendor on each side and needs standing with that side's faction. The data
   file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own.
 - The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
   battleground. The builder checks the list against the reputation each vendor's stock needs and against
-  AllTheThings, which also gives where each vendor stands.
+  AllTheThings. Where a vendor stands comes from the client too: the vendor tables carry a world position, and
+  `UiMapAssignment` turns it into a place on the zone's map. A vendor the tables do not place keeps
+  AllTheThings' position.
 - Two more client tables are a check on the item lists: `ItemSet` completes a Premier set when a piece of it
   is not listed, and the vendor tables must not name an item at a PvP vendor that the data file lacks.
 - Items that exist only as a server hotfix have no row in the client's item table. Their facts are read from

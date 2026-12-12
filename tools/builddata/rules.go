@@ -1,5 +1,7 @@
 package main
 
+import "regexp"
+
 // Hand-kept facts that neither source carries. Everything else is read from
 // AllTheThings and the client tables on every run.
 
@@ -30,7 +32,8 @@ var attFiles = []struct {
 // one is (name, side, battleground) is kept here; what each one sells is read
 // from the client's vendor tables. Kind says what an item sold there gets:
 //   - hall: an armor or weapon quartermaster of a hall. Its items name no vendor.
-//   - officer: sells for gold in a hall (accessories, mounts). Its items name it.
+//   - officer: sells the accessories of a rank in a hall. Its items name it.
+//   - mounts: sells the mounts of a rank in a hall. Its items name it.
 //   - bg: a battleground's supply officer. Its items name it.
 //   - other: sells both sides' gear. It says nothing about an item's side.
 //
@@ -45,11 +48,11 @@ var pvpVendors = []struct {
 	{12792, "Lady Palanseer", "H", "hall", ""},
 	{14581, "Sergeant Thunderhorn", "H", "hall", ""},
 	{12793, "Brave Stonehide", "H", "officer", ""},
-	{12796, "Raider Bork", "H", "officer", ""},
+	{12796, "Raider Bork", "H", "mounts", ""},
 	{12777, "Captain Dirgehammer", "A", "hall", ""},
 	{12782, "Captain O'Neal", "A", "hall", ""},
 	{12781, "Master Sergeant Biggins", "A", "officer", ""},
-	{12783, "Lieutenant Karter", "A", "officer", ""},
+	{12783, "Lieutenant Karter", "A", "mounts", ""},
 	{13218, "Grunnda Wolfheart", "H", "bg", "AV"},
 	{13219, "Jekyll Flandring", "H", "bg", "AV"},
 	{13216, "Gaelden Hammersmith", "A", "bg", "AV"},
@@ -68,6 +71,16 @@ var pvpVendors = []struct {
 // The two factions every side's battleground factions belong to, in the
 // client's Faction table: Alliance Forces and Horde Forces.
 var sideFactions = map[int]string{891: "A", 892: "H"}
+
+// The client's interface texts (GlobalStrings) that tell the sides apart:
+// PVP_RANK_<n>_0 is the Horde's title of a rank and PVP_RANK_<n>_1 the
+// Alliance's ("Warlord", "Field Marshal"), and the two tags below are the
+// sides' own names. An item or a set named after one side's title is that
+// side's.
+var (
+	rankTitleTag = regexp.MustCompile(`^PVP_RANK_\d+_([01])(?:_FEMALE)?$`)
+	sideNameTags = map[string]string{"FACTION_HORDE": "H", "FACTION_ALLIANCE": "A"}
+)
 
 // Race bits of the client's AllowableRace mask that tell the sides apart.
 const (
