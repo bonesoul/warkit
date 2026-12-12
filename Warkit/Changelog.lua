@@ -15,6 +15,12 @@ WarkitChangelog = {
           "The rank ladder shows each rank's badge next to its name.",
         },
       },
+      {
+        title = "Fixed",
+        items = {
+          "The names over other characters' heads no longer show through the window. The window still steps behind the game's own prompts, such as a battleground invitation or a ready check, and behind the world map.",
+        },
+      },
     },
   },
   {

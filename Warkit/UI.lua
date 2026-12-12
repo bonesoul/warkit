@@ -2394,11 +2394,41 @@ local function crownArt(frame)
   return true
 end
 
+-- The window's layer. The names over other characters' heads are drawn above
+-- the game's dialog layer, so the window sits one layer higher to cover them.
+-- That layer is also above the game's own prompts, so while one of those is up
+-- (or the world map is open) the window steps down and the prompt shows over it.
+local TOP_LAYER = "FULLSCREEN"
+local LOW_LAYER = "HIGH"
+local PROMPTS = { "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "PVPReadyDialog", "ReadyCheckFrame",
+  "LFGInvitePopup", "LFGDungeonReadyDialog", "LFGDungeonReadyPopup", "LFDRoleCheckPopup", "RolePollPopup",
+  "GameMenuFrame", "WorldMapFrame" }
+local LAYER_CHECK = 0.2                    -- seconds between two looks at the prompts
+
+local function promptShown()
+  for _, name in ipairs(PROMPTS) do
+    local frame = _G[name]
+    if type(frame) == "table" and type(frame.IsShown) == "function" then
+      local asked, shown = pcall(frame.IsShown, frame)
+      if asked and shown then return true end
+    end
+  end
+  return false
+end
+
+local layerNow
+local function setLayer()
+  local want = promptShown() and LOW_LAYER or TOP_LAYER
+  if want ~= layerNow and pcall(window.SetFrameStrata, window, want) then layerNow = want end
+end
+
 local function build()
   window = CreateFrame("Frame", "WarkitWindow", UIParent)
   window:SetSize(WIDTH, HEIGHT)
   window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-  window:SetFrameStrata("HIGH")
+  window:SetFrameStrata(LOW_LAYER)
+  layerNow = LOW_LAYER
+  setLayer()
   -- Smaller on a screen it would not fit.
   local wideOK, roomWide = pcall(UIParent.GetWidth, UIParent)
   local highOK, roomHigh = pcall(UIParent.GetHeight, UIParent)
@@ -2514,7 +2544,17 @@ local function build()
     tabs[key] = tab
   end
 
-  window:SetScript("OnShow", function() selectTab(currentTab) end)
+  window:SetScript("OnShow", function()
+    setLayer()
+    selectTab(currentTab)
+  end)
+  local sinceCheck = 0
+  window:SetScript("OnUpdate", function(_, elapsed)
+    sinceCheck = sinceCheck + (tonumber(elapsed) or 0)
+    if sinceCheck < LAYER_CHECK then return end
+    sinceCheck = 0
+    setLayer()
+  end)
   window:SetScript("OnEvent", refreshSoon)
   for _, event in ipairs({ "CURRENCY_DISPLAY_UPDATE", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
     "UPDATE_FACTION", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }) do

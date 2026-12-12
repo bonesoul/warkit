@@ -13,6 +13,11 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   next to their numbers.
 - The rank ladder shows each rank's badge next to its name.
 
+### Fixed
+
+- The names over other characters' heads no longer show through the window. The window still steps behind the
+  game's own prompts, such as a battleground invitation or a ready check, and behind the world map.
+
 ## 1.3.0 - 2026-12-12
 
 ### New
