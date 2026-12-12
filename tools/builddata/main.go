@@ -32,12 +32,13 @@
 //     Gurubashi Arena, the tabard quests), and which items each rank reward
 //     of the client's table stands for.
 //
-// Usage: go run . [-out path] [-cache dir] [-report] [-check] [-allow-lost]
+// Usage: go run . [-out path] [-cache dir] [-report] [-check] [-allow-lost ids]
 package main
 
 import (
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -69,11 +70,9 @@ var cacheDir string
 // and with it the facts of every item asked about.
 var checkRanks bool
 
-// allowLost: write the file even when an item loses a price the old file has.
-var allowLost bool
-
-// oldEntryRe reads one item of a data file: its id, its name and the rest.
-var oldEntryRe = regexp.MustCompile(`(?m)^    \[(\d+)\] = \{ name = "((?:[^"\\]|\\.)*)"(.*)$`)
+// allowLost: the items, by id and separated by commas, that may lose a part
+// of the price the old file has.
+var allowLost string
 
 // fetch returns the body of url. With -cache, a copy under the cache folder is
 // used when present and written when not.
@@ -562,7 +561,7 @@ func main() {
 	flag.StringVar(&cacheDir, "cache", "", "folder to keep downloads in (reused when present)")
 	report := flag.Bool("report", false, "print coverage and warnings")
 	flag.BoolVar(&checkRanks, "check", false, "compare every PvP rank with the one in Wowhead's tooltip, and those items' facts with Wowhead's")
-	flag.BoolVar(&allowLost, "allow-lost", false, "write the file even when an item loses a price the file being replaced has")
+	flag.StringVar(&allowLost, "allow-lost", "", "item ids, separated by commas, that may lose a part of the price the file being replaced has")
 	flag.Parse()
 
 	if err := run(*out, *report); err != nil {
@@ -669,44 +668,10 @@ func run(out string, report bool) error {
 
 	// Every honor and mark price the client knows, as cost keys.
 	clientCosts := map[string]bool{}
-	costRowsNow := map[int]string{} // honor row -> its price; "" for one this program cannot write down
+	rowChanges := costRowChanges(honorCostRows, costRows)
 	for _, r := range costRows {
-		price, honor := honorRow(r)
-		if !honor {
-			continue // not an honor vendor's price
-		}
-		costRowsNow[r.num("ID")] = price
-		if price != "" {
+		if price, honor := honorRow(r); honor && price != "" {
 			clientCosts[price] = true
-		}
-	}
-	// The honor rows against the ones of rules.go. A known row that changed
-	// stops the run: one cannot tell which items use it. A row that is new or
-	// gone is reported; whether an item lost its price shows further down.
-	for _, id := range sortedInts(honorCostRows) {
-		was := honorCostRows[id]
-		switch now, ok := costRowsNow[id]; {
-		case !ok && clientCosts[was]:
-			warn("row %d of the client's cost table (%s) is gone; another row still has that price", id, was)
-		case !ok:
-			warn("row %d of the client's cost table (%s) is gone, and no other row has that price", id, was)
-		case now == "":
-			stop("row %d of the client's cost table was %s and now asks for more than honor and marks; the honor prices have to be looked at again", id, was)
-		case now != was:
-			stop("row %d of the client's cost table was %s and is now %s; the honor prices have to be looked at again", id, was, now)
-		}
-	}
-	for _, id := range sortedInts(costRowsNow) {
-		if _, ok := honorCostRows[id]; ok {
-			continue
-		}
-		switch now := costRowsNow[id]; {
-		case now == "":
-			warn("the client's cost table has a new honor row %d that asks for more than honor and marks; no item of the data is known to use it", id)
-		case slices.Contains(sortedValues(honorCostRows), now):
-			warn("the client's cost table has a new honor row %d with a price already known (%s)", id, now)
-		default:
-			warn("the client's cost table has a new honor row %d with a new price (%s); no item of the data is known to use it", id, now)
 		}
 	}
 
@@ -1428,6 +1393,7 @@ func run(out string, report bool) error {
 	// row. AllTheThings records the price of one side's items: it is compared
 	// item by item, and used where the rule has no price.
 	unlisted := map[string]bool{} // rule prices that are no row of the cost table
+	ruleKey := map[int]string{}   // item -> the price the rule gives it, usable or not
 	// priceOf returns the rule's price for an item. fits says that a rule
 	// stands for the item, whether or not its price can be used.
 	priceOf := func(it *item) (price *cost, fits bool) {
@@ -1444,10 +1410,11 @@ func run(out string, report bool) error {
 				break
 			}
 		}
-		switch {
-		case c.empty():
+		if c.empty() {
 			return nil, false
-		case !clientCosts[c.key()]:
+		}
+		ruleKey[it.ID] = c.key()
+		if !clientCosts[c.key()] {
 			unlisted[c.key()] = true
 			return nil, true
 		}
@@ -1466,6 +1433,9 @@ func run(out string, report bool) error {
 		_, known := sparse[id]["Flags_0"]
 		forHonor := sparse[id].num("Flags_0")&honorSold != 0
 		rule, fits := priceOf(it)
+		if known && !forHonor {
+			delete(ruleKey, id) // not bought for honor: the rule's price is not its price
+		}
 		switch {
 		case known && !forHonor:
 			if !recorded.empty() {
@@ -1796,39 +1766,149 @@ func run(out string, report bool) error {
 		}
 	}
 
-	// The file about to be replaced: an item that has a price there and none
-	// now has lost it, which no source should do quietly.
-	lost, gone := 0, 0
-	if old, err := os.ReadFile(out); err == nil {
-		for _, m := range oldEntryRe.FindAllStringSubmatch(string(old), -1) {
-			id, _ := strconv.Atoi(m[1])
-			if !strings.Contains(m[3], ` src = "`) {
-				continue // a vendor or a quest, not an item
+	// The honor rows of the client's cost table against the ones rules.go
+	// lists. A listed row that changed stops the run. No table says which
+	// items use a row, so the items the price rule gives the row's old price
+	// are named: any of them may be the ones. A row that is new or gone is a
+	// warning.
+	costsBy := func(price string) string {
+		var direct, upgrades []int
+		for _, id := range sortedItems(items) {
+			if ruleKey[id] == price {
+				direct = append(direct, id)
+			}
+		}
+		for _, id := range sortedItems(items) {
+			if it := items[id]; it.Seal != 0 && slices.Contains(direct, it.Seal) {
+				upgrades = append(upgrades, id)
+			}
+		}
+		text := fmt.Sprintf("%d items cost %s by the price rule: %v", len(direct), price, direct)
+		if len(upgrades) > 0 {
+			text += fmt.Sprintf("; %d upgrades need one of them as their seal: %v", len(upgrades), upgrades)
+		}
+		return text
+	}
+	var rowProblems []string
+	for _, c := range rowChanges {
+		var same []int // the other listed rows that still have the old price
+		for _, other := range rowChanges {
+			if other.ID != c.ID && other.Was == c.Was && other.Kind == rowSame {
+				same = append(same, other.ID)
+			}
+		}
+		others := "no other listed row has that price"
+		if len(same) > 0 {
+			others = fmt.Sprintf("listed rows %v still have that price", same)
+		}
+		what := ""
+		switch c.Kind {
+		case rowSame:
+			continue
+		case rowGone:
+			warn("row %d of the client's cost table (%s) is gone; %s", c.ID, c.Was, others)
+			continue
+		case rowNew:
+			switch {
+			case c.Now == "":
+				warn("the client's cost table has a new honor row %d that asks for more than honor and marks; no item of the data is known to use it", c.ID)
+			case slices.Contains(sortedValues(honorCostRows), c.Now):
+				warn("the client's cost table has a new honor row %d with a price already known (%s)", c.ID, c.Now)
+			default:
+				warn("the client's cost table has a new honor row %d with a new price (%s); no item of the data is known to use it", c.ID, c.Now)
+			}
+			continue
+		case rowNoHonor:
+			what = "is still there and no longer asks for honor"
+		case rowOther:
+			what = "now asks for more than honor and marks"
+		case rowChanged:
+			what = "is now " + c.Now
+		}
+		text := fmt.Sprintf("row %d of the client's cost table was %s and %s; the honor prices have to be looked at again. %s; %s",
+			c.ID, c.Was, what, costsBy(c.Was), others)
+		if c.Kind == rowChanged {
+			text += ". " + costsBy(c.Now)
+		}
+		rowProblems = append(rowProblems, text)
+	}
+	problems = append(rowProblems, problems...) // the cause before what follows from it
+
+	// The file about to be replaced: an item that loses a part of the price
+	// it has there stops the run, which no source should do quietly. Any other
+	// change of a price is reported.
+	allowed := map[int]bool{}
+	for _, word := range strings.Split(allowLost, ",") {
+		if word = strings.TrimSpace(word); word == "" {
+			continue
+		}
+		id, err := strconv.Atoi(word)
+		if err != nil {
+			return fmt.Errorf("-allow-lost %q: %q is not an item id", allowLost, word)
+		}
+		allowed[id] = true
+	}
+	lost, gone, repriced := 0, 0, 0
+	oldRead, oldPriced, oldUpgrades := 0, 0, 0
+	old, err := os.ReadFile(out)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		warn("there is no data file at %s to replace, so no price is compared with an old one", out)
+	case err != nil:
+		stop("the data file being replaced cannot be read, so no price can be compared with the old one: %v", err)
+	default:
+		before, unread := oldItems(string(old))
+		switch {
+		case len(unread) > 0:
+			stop("the data file being replaced has %d lines in its items table that this program cannot read, the first being %q: its prices cannot be compared with the new ones", len(unread), unread[0])
+		case len(before) == 0:
+			stop("the data file being replaced has no items table this program can read: its prices cannot be compared with the new ones")
+		}
+		oldRead = len(before)
+		for _, id := range sortedInts(before) {
+			was := before[id]
+			if !was.cost().empty() || was.Gold != 0 {
+				oldPriced++
+			}
+			if was.Source == "upgrade" {
+				oldUpgrades++
 			}
 			it := items[id]
 			if it == nil {
 				gone++
-				warn("item %d %q is in the data file being replaced and not in the new one", id, m[2])
+				warn("item %d %q is in the data file being replaced and not in the new one", id, was.Name)
 				continue
 			}
-			for _, part := range []struct {
-				Name string
-				Had  bool
-				Has  bool
-			}{
-				{"honor price", strings.Contains(m[3], " honor = "), it.Honor != 0},
-				{"mark price", strings.Contains(m[3], " marks = "), len(it.Marks) != 0},
-				{"gold price", strings.Contains(m[3], " gold = "), it.Gold != 0},
-			} {
-				if part.Had && !part.Has {
-					lost++
-					if allowLost {
-						warn("item %d %q has a %s in the data file being replaced and none now", id, it.Name, part.Name)
-					} else {
-						stop("item %d %q has a %s in the data file being replaced and none now; run with -allow-lost when that is right", id, it.Name, part.Name)
-					}
-				}
+			now := &oldItem{Source: it.Source, Honor: it.Honor, Marks: it.Marks, Gold: it.Gold, From: it.From, Seal: it.Seal}
+			if was.payment() == now.payment() {
+				continue
 			}
+			parts := was.lostTo(now)
+			if len(parts) == 0 {
+				repriced++
+				warn("item %d %q: its price was %s and is now %s", id, it.Name, was.payment(), now.payment())
+				continue
+			}
+			lost++
+			kind := "asks for less"
+			switch {
+			case now.payment() == "nothing":
+				kind = "has no price left"
+			case was.Source != now.Source:
+				kind = "is got another way"
+			case len(now.lostTo(was)) > 0:
+				kind = "is paid for otherwise"
+			}
+			if allowed[id] {
+				warn("item %d %q %s: it loses %s. It was %s and is now %s; -allow-lost lets it through", id, it.Name, kind, strings.Join(parts, ", "), was.payment(), now.payment())
+			} else {
+				stop("item %d %q %s: it loses %s. It was %s and is now %s. Run with -allow-lost %d when that is right", id, it.Name, kind, strings.Join(parts, ", "), was.payment(), now.payment(), id)
+			}
+		}
+	}
+	for _, id := range sortedInts(allowed) {
+		if items[id] == nil {
+			warn("-allow-lost names item %d, which is not in the data", id)
 		}
 	}
 
@@ -1932,7 +2012,8 @@ func run(out string, report bool) error {
 		} else {
 			fmt.Println("not checked against Wowhead: run with -check")
 		}
-		fmt.Printf("%d prices of the data file being replaced are lost, %d of its items are gone\n", lost, gone)
+		fmt.Printf("the data file being replaced: %d items read, %d with a price and %d upgrades; %d lose a part of what they are got for, %d have another price, %d are gone\n",
+			oldRead, oldPriced, oldUpgrades, lost, repriced, gone)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)
@@ -2164,6 +2245,297 @@ func honorRow(r row) (price string, honor bool) {
 		return "", true
 	}
 	return c.key(), true
+}
+
+// What happened to a row of the client's cost table.
+const (
+	rowSame    = iota // listed in rules.go, and the same price
+	rowGone           // listed, and no longer in the table
+	rowNoHonor        // listed, still in the table, and asks for no honor now
+	rowOther          // listed, and asks for more than honor and marks now
+	rowChanged        // listed, and another price now
+	rowNew            // an honor row that is not listed
+)
+
+type rowChange struct {
+	ID, Kind int
+	Was, Now string // prices as "honor,mark=count"; Now is "" where it cannot be written so
+}
+
+// costRowChanges compares the rows of the client's cost table with the honor
+// rows listed by id, and returns one entry for each listed row and each new
+// honor row, by id.
+func costRowChanges(known map[int]string, rows []row) []rowChange {
+	seen := map[int]bool{}
+	var out []rowChange
+	for _, r := range rows {
+		id := r.num("ID")
+		price, honor := honorRow(r)
+		was, listed := known[id]
+		seen[id] = true
+		switch {
+		case !listed && honor:
+			out = append(out, rowChange{id, rowNew, "", price})
+		case !listed:
+		case !honor:
+			out = append(out, rowChange{id, rowNoHonor, was, ""})
+		case price == "":
+			out = append(out, rowChange{id, rowOther, was, ""})
+		case price != was:
+			out = append(out, rowChange{id, rowChanged, was, price})
+		default:
+			out = append(out, rowChange{id, rowSame, was, price})
+		}
+	}
+	for id, was := range known {
+		if !seen[id] {
+			out = append(out, rowChange{id, rowGone, was, ""})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// oldItem is what a data file says about how one item is got.
+type oldItem struct {
+	Name, Source string
+	Honor, Gold  int
+	Marks        map[string]int
+	From, Seal   int // an upgrade: the piece it is made from, and its seal
+}
+
+var (
+	oldSectionRe = regexp.MustCompile(`^(\w+)\s*=\s*\{$`)
+	// One entry of a data file: its id and what stands between its braces.
+	oldEntryRe = regexp.MustCompile(`^\[\s*(\d+)\s*\]\s*=\s*\{(.*)\}\s*,?\s*(?:--.*)?$`)
+)
+
+// oldItems reads the items of a data file: every line of its items table.
+// unread holds the lines of that table that are no item this program can
+// read whole, cut short: a file in another layout, or with a price written
+// in a way this program does not know, must not pass for a file whose items
+// all kept their prices.
+func oldItems(text string) (items map[int]*oldItem, unread []string) {
+	items = map[int]*oldItem{}
+	section := ""
+	for _, raw := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+		line := strings.TrimSpace(raw)
+		if m := oldSectionRe.FindStringSubmatch(line); m != nil {
+			section = m[1]
+			continue
+		}
+		if section != "items" || line == "" || strings.HasPrefix(line, "--") {
+			continue
+		}
+		if line == "}" || line == "}," {
+			section = ""
+			continue
+		}
+		it, id := oldEntry(line)
+		if _, twice := items[id]; it == nil || twice {
+			if len(line) > 60 {
+				line = line[:60] + "..."
+			}
+			unread = append(unread, line)
+			continue
+		}
+		items[id] = it
+	}
+	return items, unread
+}
+
+// oldEntry reads one line of the items table, or returns nil.
+func oldEntry(line string) (*oldItem, int) {
+	m := oldEntryRe.FindStringSubmatch(line)
+	if m == nil {
+		return nil, 0
+	}
+	id, _ := strconv.Atoi(m[1])
+	fields, ok := luaFields(m[2])
+	if !ok {
+		return nil, id
+	}
+	text := func(key string) (string, bool) {
+		v := fields[key]
+		if len(v) < 2 || v[0] != '"' || v[len(v)-1] != '"' {
+			return "", false
+		}
+		return v[1 : len(v)-1], true
+	}
+	it := &oldItem{}
+	if it.Name, ok = text("name"); !ok {
+		return nil, id
+	}
+	if it.Source, ok = text("src"); !ok || it.Source == "" {
+		return nil, id
+	}
+	for key, into := range map[string]*int{"honor": &it.Honor, "gold": &it.Gold, "from": &it.From, "seal": &it.Seal} {
+		v, has := fields[key]
+		if !has {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, id
+		}
+		*into = n
+	}
+	if v, has := fields["marks"]; has {
+		if len(v) < 2 || v[0] != '{' || v[len(v)-1] != '}' {
+			return nil, id
+		}
+		marks, ok := luaFields(v[1 : len(v)-1])
+		if !ok {
+			return nil, id
+		}
+		it.Marks = map[string]int{}
+		for bg, count := range marks {
+			n, err := strconv.Atoi(count)
+			if err != nil {
+				return nil, id
+			}
+			it.Marks[bg] = n
+		}
+	}
+	return it, id
+}
+
+// luaFields reads the "key = value" pairs between the braces of a Lua table
+// written on one line. A value is a number or a word, a string, or a table,
+// which is returned as it is written. ok is false for anything else.
+func luaFields(body string) (fields map[string]string, ok bool) {
+	fields = map[string]string{}
+	i := 0
+	blank := func(c byte) bool { return c == ' ' || c == '\t' }
+	word := func(c byte) bool {
+		return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	}
+	// text steps over the string that starts at i.
+	text := func() bool {
+		for i++; i < len(body) && body[i] != '"'; i++ {
+			if body[i] == '\\' {
+				i++
+			}
+		}
+		if i >= len(body) {
+			return false
+		}
+		i++
+		return true
+	}
+	for {
+		for i < len(body) && (blank(body[i]) || body[i] == ',') {
+			i++
+		}
+		if i >= len(body) {
+			return fields, true
+		}
+		start := i
+		for i < len(body) && word(body[i]) {
+			i++
+		}
+		key := body[start:i]
+		for i < len(body) && blank(body[i]) {
+			i++
+		}
+		if key == "" || i >= len(body) || body[i] != '=' {
+			return nil, false
+		}
+		for i++; i < len(body) && blank(body[i]); i++ {
+		}
+		if i >= len(body) {
+			return nil, false
+		}
+		start = i
+		switch body[i] {
+		case '"':
+			if !text() {
+				return nil, false
+			}
+		case '{':
+			depth := 0
+			for i < len(body) {
+				switch body[i] {
+				case '"':
+					if !text() {
+						return nil, false
+					}
+					continue
+				case '{':
+					depth++
+				case '}':
+					depth--
+				}
+				i++
+				if depth == 0 {
+					break
+				}
+			}
+			if depth != 0 {
+				return nil, false
+			}
+		default:
+			for i < len(body) && body[i] != ',' {
+				i++
+			}
+		}
+		value := strings.TrimSpace(body[start:i])
+		if _, twice := fields[key]; twice || value == "" {
+			return nil, false
+		}
+		fields[key] = value
+	}
+}
+
+func (o *oldItem) cost() *cost { return &cost{Honor: o.Honor, Marks: o.Marks} }
+
+// parts names what the item is got for, one part each.
+func (o *oldItem) parts() map[string]string {
+	out := map[string]string{}
+	if o.Honor != 0 {
+		out["honor"] = fmt.Sprintf("%d honor", o.Honor)
+	}
+	for bg, count := range o.Marks {
+		if count != 0 {
+			out["mark "+bg] = fmt.Sprintf("%d %s marks", count, bg)
+		}
+	}
+	if o.Gold != 0 {
+		out["gold"] = fmt.Sprintf("%d copper", o.Gold)
+	}
+	if o.From != 0 {
+		out["piece"] = fmt.Sprintf("item %d", o.From)
+	}
+	if o.Seal != 0 {
+		out["seal"] = fmt.Sprintf("seal %d", o.Seal)
+	}
+	return out
+}
+
+// payment writes the whole of it in one line.
+func (o *oldItem) payment() string {
+	parts := o.parts()
+	if len(parts) == 0 {
+		return "nothing"
+	}
+	var out []string
+	for _, key := range sortedKeys(parts) {
+		out = append(out, parts[key])
+	}
+	return strings.Join(out, " + ")
+}
+
+// lostTo names the parts the item is got for that now has none of: "honor",
+// "AV marks". A part whose amount changed is not lost.
+func (o *oldItem) lostTo(now *oldItem) []string {
+	had, has := o.parts(), now.parts()
+	var out []string
+	for _, key := range sortedKeys(had) {
+		if _, ok := has[key]; !ok {
+			out = append(out, "its "+had[key])
+		}
+	}
+	return out
 }
 
 func sortedValues(m map[int]string) []string {
