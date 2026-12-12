@@ -2,15 +2,17 @@
 // WoW Forever with its source, cost and requirements.
 //
 // Sources, read on every run (no game client is downloaded):
-//   - AllTheThings (MIT), .contrib/.db/forever: which items the honor and
-//     battleground vendors sell, for which class, the honor and mark costs it
-//     has recorded, and the battleground quests with their rewards. Also the
-//     side of an item where the client tables say nothing.
+//   - AllTheThings (MIT), .contrib/.db/forever: the honor and mark costs it
+//     has recorded and the battleground quests with their rewards. Also the
+//     vendor items no client table lists, with their battleground, and the
+//     side of an item where the client tables say nothing. For everything
+//     else it is the check: each difference from the tables is reported.
 //   - wago.tools, product wowf, newest build: the client tables as CSV.
 //     ItemSparse, Item and ItemExtendedCost for item facts, gold prices,
 //     required standings and to check each cost against the client's own cost
-//     rows; ItemSet to complete the Premier sets; the vendor tables of the
-//     appearance collection (client.go) to check what each vendor sells.
+//     rows; ItemSet for the Premier sets and which rare piece an epic one
+//     upgrades (sets.go); the vendor tables of the appearance collection
+//     (client.go) for what each vendor sells.
 //     RenownRewards for the PvP rank each kind of reward needs. Faction,
 //     GlobalStrings and the same vendor tables for which vendor sells an item
 //     and to which side (derive.go), UiMapAssignment and UiMap for where a
@@ -661,6 +663,108 @@ func run(out string, report bool) error {
 	}
 
 	dropped := map[int]bool{}
+
+	// The item list starts from the client tables: the pieces of the Premier
+	// sets (ItemSet) and everything the vendor tables say a PvP vendor sells.
+	// AllTheThings adds what the tables do not list, and is compared for the
+	// rest.
+	sets, setNames, err := clientSets(build)
+	if err != nil {
+		return err
+	}
+	stock, err := clientStock(build)
+	if err != nil {
+		return err
+	}
+	words, err := clientSideWords(build)
+	if err != nil {
+		return err
+	}
+	listedBy := map[int]string{} // item -> the client table that lists it
+	addListed := func(id int, source, bg, by string) error {
+		if items[id] != nil || skipItems[id] != "" || dropped[id] {
+			return nil
+		}
+		facts, known, err := factsOf(id)
+		if err != nil {
+			return err
+		}
+		if !known {
+			warn("item %d is listed by the client's %s but has no facts in the client table or on Wowhead; left out", id, by)
+			dropped[id] = true
+			return nil
+		}
+		it := newItem(id, facts, "", bg)
+		it.Source = source
+		if source == "rep" {
+			standingOf(it, facts, bg)
+			it.Gold = facts.num("BuyPrice")
+		}
+		items[id], listedBy[id] = it, by
+		return nil
+	}
+	hall := map[int]bool{}
+	for _, v := range pvpVendors {
+		if v.Kind == "hall" {
+			for id := range stock[v.ID] {
+				hall[id] = true
+			}
+		}
+	}
+	pairs, every, notes := premierPairs(sets, setNames, words, sparse, hall)
+	for _, note := range notes {
+		warn("%s", note)
+	}
+	for _, pair := range pairs {
+		for _, part := range []struct {
+			Grade   string
+			Members []int
+		}{{"rare", pair.Rare}, {"epic", pair.Epic}} {
+			var classes []string
+			for _, id := range part.Members {
+				if err := addListed(id, "honor", "", "ItemSet table"); err != nil {
+					return err
+				}
+				if it := items[id]; it != nil {
+					groupOf[id] = &seen{ID: id, Group: pair.Key, Grade: part.Grade}
+					if classes == nil && len(it.Classes) > 0 {
+						classes = it.Classes
+					}
+				}
+			}
+			// A piece the client's item table has no class for takes its set-mates'.
+			for _, id := range part.Members {
+				if it := items[id]; it != nil && len(it.Classes) == 0 {
+					it.Classes = classes
+				}
+			}
+		}
+	}
+	// The wrist and waist pieces of the pairs are members of no set: the
+	// client's item table has them by name.
+	loose := loosePieces(pairs, every, words, sparse, base, hall)
+	for _, id := range sortedInts(loose) {
+		if err := addListed(id, "honor", "", "item table, by the name of its set"); err != nil {
+			return err
+		}
+		if items[id] != nil {
+			groupOf[id] = loose[id]
+		}
+	}
+	for _, v := range pvpVendors {
+		source := "honor"
+		if v.Kind == "bg" {
+			source = "rep"
+		}
+		for _, id := range sortedInts(stock[v.ID]) {
+			if err := addListed(id, source, v.BG, "vendor tables"); err != nil {
+				return err
+			}
+		}
+	}
+
+	attSeen := map[int]bool{}   // items AllTheThings lists
+	attGroup := map[int]*seen{} // Premier armor: where AllTheThings puts the item in its class section
 	for _, s := range all {
 		if skipItems[s.ID] != "" || dropped[s.ID] {
 			continue
@@ -675,14 +779,22 @@ func run(out string, report bool) error {
 			continue
 		}
 		it := items[s.ID]
-		if it == nil {
+		switch {
+		case it == nil:
 			it = newItem(s.ID, facts, s.Side, s.File)
 			items[s.ID] = it
-		} else if it.Side != s.Side {
+		case !attSeen[s.ID]:
+			it.Side = s.Side // AllTheThings' word, until the tables are asked below
+		case it.Side != s.Side:
 			it.Side = "" // sold to both sides
 		}
+		attSeen[s.ID] = true
 		if len(it.Classes) == 0 && s.Class != "" {
 			it.Classes = []string{s.Class}
+		}
+		was := it.Source
+		if by := listedBy[s.ID]; by != "" && it.Source == "rep" && s.NPC != 0 && s.File != it.BG {
+			warn("item %d %q: its vendor in the client's %s is of battleground %q, AllTheThings lists it under %q; the vendor's is used", s.ID, it.Name, by, it.BG, s.File)
 		}
 		switch {
 		case s.File == "":
@@ -693,7 +805,7 @@ func run(out string, report bool) error {
 				it.SeenNPCs = append(it.SeenNPCs, s.NPC)
 			}
 			if s.Group != "" {
-				groupOf[s.ID] = s
+				attGroup[s.ID] = s
 			}
 			if !s.Cost.empty() {
 				it.Honor, it.Marks = s.Cost.Honor, s.Cost.Marks
@@ -707,6 +819,10 @@ func run(out string, report bool) error {
 		case s.Quest != 0 && it.Source == "quest" && !slices.Contains(it.Quests, s.Quest):
 			it.Quests = append(it.Quests, s.Quest)
 		}
+		if by := listedBy[s.ID]; by != "" && it.Source != was {
+			warn("item %d %q: the client's %s make it a %s item, AllTheThings a %s item; the client tables are used", s.ID, it.Name, by, was, it.Source)
+			it.Source = was
+		}
 		if s.Faction != 0 && it.Faction == 0 {
 			it.Faction, it.Standing = s.Faction, s.Standing
 		}
@@ -719,49 +835,6 @@ func run(out string, report bool) error {
 		}
 		if it.Source == "rep" {
 			it.Gold = facts.num("BuyPrice")
-		}
-	}
-
-	// Premier sets, completed from the client's ItemSet table: a member that
-	// AllTheThings does not list takes the place of its set-mates (same class
-	// section, same grade, same side).
-	sets, setNames, err := clientSets(build)
-	if err != nil {
-		return err
-	}
-	completed := 0
-	for _, members := range sets {
-		var mate *seen
-		for _, id := range members {
-			if s := groupOf[id]; s != nil && items[id] != nil {
-				mate = s
-				break
-			}
-		}
-		for _, id := range members {
-			if items[id] != nil || skipItems[id] != "" || dropped[id] {
-				continue
-			}
-			if mate == nil {
-				continue // not a Premier set
-			}
-			facts, known, err := factsOf(id)
-			if err != nil {
-				return err
-			}
-			if !known {
-				warn("item %d is in a Premier set of the client's ItemSet table but has no facts in the client table or on Wowhead; left out", id)
-				dropped[id] = true
-				continue
-			}
-			it := newItem(id, facts, mate.Side, "")
-			it.Source = "honor"
-			if len(it.Classes) == 0 && mate.Class != "" {
-				it.Classes = []string{mate.Class}
-			}
-			items[id] = it
-			groupOf[id] = &seen{ID: id, Name: it.Name, Side: mate.Side, Class: mate.Class, Group: mate.Group, Grade: mate.Grade}
-			completed++
 		}
 	}
 
@@ -810,15 +883,7 @@ func run(out string, report bool) error {
 	// asked first, then the rules of rules.go. AllTheThings' word stands where
 	// neither says anything, and is compared where they do: each difference
 	// is reported.
-	stock, err := clientStock(build)
-	if err != nil {
-		return err
-	}
 	factionSide, err := clientFactionSides(build)
-	if err != nil {
-		return err
-	}
-	words, err := clientSideWords(build)
 	if err != nil {
 		return err
 	}
@@ -840,6 +905,7 @@ func run(out string, report bool) error {
 	sideBy := map[string]int{}
 	sideFromATT := map[string]int{}
 	vendorFromTables, vendorFromRules, vendorFromATT := 0, 0, 0
+	bgFromTables, bgFromATT := 0, 0
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Source != "honor" && it.Source != "rep" {
@@ -847,11 +913,11 @@ func run(out string, report bool) error {
 		}
 		if side, ok := where.Side[id]; ok {
 			sideBy[where.How[id]]++
-			if side != it.Side {
+			if side != it.Side && attSeen[id] {
 				warn("item %d %q: the client tables say it is sold to %s (by its %s), AllTheThings says %s; the client tables are used",
 					id, it.Name, sideWord[side], where.How[id], sideWord[it.Side])
-				it.Side = side
 			}
+			it.Side = side
 		} else if s := groupOf[id]; s != nil && s.Grade == "epic" {
 			sideFromATT["epic set pieces"]++
 		} else if it.Inv == 0 && it.NPC == 0 && strings.Contains(it.Name, "Seal") {
@@ -860,6 +926,33 @@ func run(out string, report bool) error {
 			sideFromATT["battleground vendor items"]++
 		} else {
 			sideFromATT["honor vendor items"]++
+		}
+		// The battleground: the one of the vendor the client's tables list the
+		// item at (set when the item was listed), or of the faction it needs.
+		if it.Source == "rep" {
+			fromTables := ""
+			if listedBy[id] != "" {
+				fromTables = it.BG
+			} else if it.NeedFaction != 0 {
+				for _, bg := range sortedKeys(bgFactions) {
+					if bgFactions[bg]["H"] == it.NeedFaction || bgFactions[bg]["A"] == it.NeedFaction {
+						fromTables = bg
+					}
+				}
+			}
+			switch {
+			case fromTables == "":
+				bgFromATT++
+			case fromTables != it.BG:
+				warn("item %d %q needs standing with a faction of battleground %q, AllTheThings lists it under %q; the faction's is used", id, it.Name, fromTables, it.BG)
+				it.BG = fromTables
+				fallthrough
+			default:
+				bgFromTables++
+			}
+			if it.Faction == 0 && it.Standing != 0 && it.Side != "" {
+				it.Faction = bgFactions[it.BG][it.Side]
+			}
 		}
 		found, source := where.Vendors[id], "the client tables say"
 		if len(found) == 0 {
@@ -1107,6 +1200,39 @@ func run(out string, report bool) error {
 			warn("epic %d %q has no seal for its slot", id, it.Name)
 		}
 	}
+	// AllTheThings' own grouping of the Premier armor, as a check.
+	attRare := map[string]int{}
+	for id, s := range attGroup {
+		if s.Grade == "rare" && items[id] != nil {
+			attRare[s.Group+"/"+strconv.Itoa(items[id].Inv)] = id
+		}
+	}
+	paired, completed := 0, 0
+	for _, id := range sortedInts(attGroup) {
+		s, it := attGroup[id], items[id]
+		switch {
+		case it == nil:
+		case groupOf[id] == nil:
+			warn("item %d %q: AllTheThings lists it in a Premier set, the client tables put it in none; it is not treated as a set piece", id, it.Name)
+		case s.Grade == "epic":
+			from := attRare[s.Group+"/"+strconv.Itoa(it.Inv)]
+			switch {
+			case from == it.From:
+			case from == 0:
+				warn("epic %d %q: by the client's sets it is the upgrade of item %d, AllTheThings lists no rare piece for it; the client's sets are used", id, it.Name, it.From)
+			default:
+				warn("epic %d %q: by the client's sets it is the upgrade of item %d, by AllTheThings of item %d; the client's sets are used", id, it.Name, it.From, from)
+			}
+		}
+	}
+	for id, s := range groupOf {
+		if s.Grade == "epic" {
+			paired++
+		}
+		if !attSeen[id] {
+			completed++
+		}
+	}
 
 	// Ranks of the remaining honor vendor items, and the cost check. The rare
 	// Premier armor needs no rank and is not looked up.
@@ -1229,7 +1355,20 @@ func run(out string, report bool) error {
 		}
 		sort.Strings(warnings)
 		fmt.Printf("%d items are not in the client table (facts from Wowhead)\n", len(missing))
-		fmt.Printf("%d Premier set pieces were added from the client's ItemSet table\n", completed)
+		fromTables, fromATT := 0, 0
+		for id, it := range items {
+			switch it.Source {
+			case "honor", "upgrade", "seal", "rep":
+				if listedBy[id] != "" {
+					fromTables++
+				} else {
+					fromATT++
+				}
+			}
+		}
+		fmt.Printf("%d vendor items are listed by the client tables (ItemSet, the vendor tables, the item table); %d by AllTheThings alone\n", fromTables, fromATT)
+		fmt.Printf("%d epic pieces are paired with their rare piece by the client's sets; %d set pieces are not in AllTheThings\n", paired, completed)
+		fmt.Printf("%d battleground vendor items have their battleground from the client tables; %d from AllTheThings alone\n", bgFromTables, bgFromATT)
 		fmt.Printf("%d items are confirmed at their vendor by the client's vendor tables\n", len(confirmed))
 		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table; %d compared with Wowhead\n", ranked, compared)
 		total := 0
@@ -1261,13 +1400,14 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	usedVendors, usedQuests map[int]bool) string {
 	var b strings.Builder
 	b.WriteString("-- GENERATED by tools/builddata. Do not edit by hand: run the generator instead.\n")
-	b.WriteString("-- Item lists, classes, honor and mark costs and battleground quests:\n")
+	b.WriteString("-- Honor and mark costs, battleground quests, and the items no client table lists:\n")
 	b.WriteString("--   AllTheThings (https://github.com/ATTWoWAddon/AllTheThings), MIT License,\n")
 	b.WriteString("--   Copyright (c) AllTheThings WoW Addon.\n")
-	b.WriteString("-- Item facts, gold prices, required standings, PvP ranks and the members of each set:\n")
+	b.WriteString("-- Item facts, gold prices, required standings, PvP ranks, the Premier sets and which\n")
+	b.WriteString("--   rare piece an epic one upgrades:\n")
 	b.WriteString("--   the WoW Forever client tables, build " + build + ", read through wago.tools.\n")
-	b.WriteString("-- Which vendor sells an item, and to which side: the client tables where they say it,\n")
-	b.WriteString("--   AllTheThings where they do not.\n")
+	b.WriteString("-- Which items a vendor sells, to which side and for which battleground: the client\n")
+	b.WriteString("--   tables where they say it, AllTheThings where they do not.\n")
 	b.WriteString("-- The facts of items the client's item table has no row for:\n")
 	b.WriteString("--   Wowhead's WoW Forever database (https://www.wowhead.com/forever).\n")
 	b.WriteString("-- Rewards no source lists in a readable place: tools/builddata/rules.go.\n")
