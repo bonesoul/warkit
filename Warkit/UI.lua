@@ -1009,18 +1009,16 @@ end
 local function emblem(parent, size)
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetSize(size, size)
+  frame.disc = frame:CreateTexture(nil, "BACKGROUND")
+  frame.disc:SetSize(size * 0.82, size * 0.82)
+  frame.disc:SetPoint("CENTER", frame, "CENTER", 0, 0)
   frame.ring = frame:CreateTexture(nil, "OVERLAY")
   frame.ring:SetAllPoints(frame)
   if not setAtlas(frame.ring, "UI-Character-Info-Honor-RewardRing") then frame.ring:Hide() end
-  -- The side's disc and the badge go above the ring, whose middle is not
-  -- see-through. The disc fits inside the ring: any larger and it shows
-  -- around the ring as a coloured edge.
+  -- The badge goes above the ring, whose middle is not see-through.
   local holder = CreateFrame("Frame", nil, frame)
   holder:SetAllPoints(frame)
   holder:SetFrameLevel(frame:GetFrameLevel() + 3)
-  frame.disc = holder:CreateTexture(nil, "BACKGROUND")
-  frame.disc:SetSize(size * 0.7, size * 0.7)
-  frame.disc:SetPoint("CENTER", frame, "CENTER", 0, 0)
   frame.badge = holder:CreateTexture(nil, "ARTWORK")
   frame.badge:SetSize(size * 0.5, size * 0.58)
   frame.badge:SetPoint("CENTER", frame, "CENTER", 0, 0)
@@ -3449,7 +3447,10 @@ local sizing = {}
 do
   -- The base size, the smallest scale and the grip's art, in one table to
   -- spare local names.
-  local K = { BASE_WIDTH = 1000, BASE_HEIGHT = 800, USUAL_WIDTH = 1400, USUAL_HEIGHT = 900, MIN_SCALE = 0.6, GRIP_ART = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-" }
+  local K = { BASE_WIDTH = 1000, BASE_HEIGHT = 800, USUAL_WIDTH = 1400, USUAL_HEIGHT = 900, MIN_SCALE = 0.6, GRIP_ART = "Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-",
+    -- What a maximised window leaves free of the screen: left, top, right and
+    -- bottom. The top art and the side tabs stand out of the window there.
+    EDGE = { 24, 58, 50, 8 } }
 
   -- A number a frame reports about itself (GetLeft, GetEffectiveScale ...), or nil.
   local function measure(frame, method)
@@ -3473,6 +3474,25 @@ do
     local roomWide, roomHigh = room()
     if roomWide then wide, high = math.min(wide, roomWide - 120), math.min(high, roomHigh - 40) end
     return wide, high
+  end
+
+  -- The largest size: the screen less K.EDGE, and the place of its top left
+  -- corner. nil when the client does not tell the screen's size.
+  local function fullSize()
+    local roomWide, roomHigh = room()
+    local parentScale = measure(UIParent, "GetEffectiveScale")
+    if not roomWide or not parentScale or parentScale <= 0 then return nil end
+    return roomWide - K.EDGE[1] - K.EDGE[3], roomHigh - K.EDGE[2] - K.EDGE[4],
+      { parentScale = parentScale, left = K.EDGE[1] * parentScale, top = (roomHigh - K.EDGE[2]) * parentScale }
+  end
+
+  -- The place of a window of this size in the middle of the screen, or nil.
+  local function middlePlace(wide, high)
+    local roomWide, roomHigh = room()
+    local parentScale = measure(UIParent, "GetEffectiveScale")
+    if not roomWide or not parentScale or parentScale <= 0 then return nil end
+    wide, high = math.min(wide, roomWide), math.min(high, roomHigh)
+    return { parentScale = parentScale, left = (roomWide - wide) / 2 * parentScale, top = (roomHigh + high) / 2 * parentScale }
   end
 
   -- Turns a wanted size on the screen into what the window gets: its scale,
@@ -3528,9 +3548,15 @@ do
     local saved = settings()
     local wide, high = tonumber(saved.width), tonumber(saved.height)
     if not (wide and high and wide > 0 and high > 0) then wide, high = usualSize() end
+    -- Left maximised: it opens maximised.
+    local place
+    if saved.maximized == true then
+      local fullWide, fullHigh, at = fullSize()
+      if fullWide then wide, high, place = fullWide, fullHigh, at end
+    end
     local scale, layoutWide, layoutHigh = fit(wide, high)
     sizing.layout(layoutWide, layoutHigh)
-    apply(scale, WIDTH, HEIGHT)
+    apply(scale, WIDTH, HEIGHT, place)
   end
 
   -- Builds the pages, one per side tab, for the size of sizing.layout. Pages
@@ -3566,6 +3592,60 @@ do
     selectTab(currentTab)
   end
 
+  -- The button beside the close button: fills the screen with the window,
+  -- or gives it back the size and place it had.
+  function sizing.fullButton(parent, close, level)
+    local button = CreateFrame("Button", nil, parent)
+    local side = measure(close, "GetWidth")
+    side = side and side > 0 and side or 24
+    button:SetSize(side, side)
+    button:SetPoint("RIGHT", close, "LEFT", 0, 0)
+    button:SetFrameLevel(level)
+    local art = button:CreateTexture(nil, "ARTWORK")
+    art:SetAllPoints(button)
+    local glow = button:CreateTexture(nil, "HIGHLIGHT")
+    glow:SetAllPoints(button)
+    if not setAtlas(glow, "RedButton-Highlight") then
+      pcall(glow.SetTexture, glow, "Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight")
+    end
+    pcall(glow.SetBlendMode, glow, "ADD")
+    local function show(pressed)
+      local full = settings().maximized == true
+      if not setAtlas(art, "RedButton-" .. (full and "Condense" or "Expand") .. (pressed and "-Pressed" or "")) then
+        pcall(art.SetTexture, art, "Interface\\Buttons\\UI-Panel-" .. (full and "Smaller" or "Bigger") .. "Button-"
+          .. (pressed and "Down" or "Up"))
+      end
+      button.tip = full and "Restore" or "Maximise"
+      button.tipMore = full and "Gives the window back the size and place it had."
+        or "Fills the screen with the window. Click again for the size it has now."
+    end
+    sizing.showFull = show
+    show()
+    button:SetScript("OnEnter", showTip)
+    button:SetScript("OnLeave", hideTip)
+    button:SetScript("OnMouseDown", function() show(true) end)
+    button:SetScript("OnMouseUp", function() show() end)
+    button:SetScript("OnClick", function(self)
+      local saved = settings()
+      if saved.maximized == true then
+        saved.maximized = nil
+        local wide, high = tonumber(saved.width), tonumber(saved.height)
+        if not (wide and high and wide > 0 and high > 0) then wide, high = usualSize() end
+        resize(wide, high, sizing.before or middlePlace(wide, high))
+        sizing.before = nil
+      else
+        local wide, high, place = fullSize()
+        if not wide then return end
+        sizing.before = windowPlace()
+        saved.maximized = true
+        resize(wide, high, place)
+      end
+      show()
+      pcall(hideTip, self)
+    end)
+    return button
+  end
+
   function sizing.grip(parent, level)
     local grip = CreateFrame("Button", nil, parent)
     grip:SetSize(16, 16)
@@ -3589,9 +3669,10 @@ do
       if button == "RightButton" then
         -- Back to the usual size.
         local saved = settings()
-        saved.width, saved.height, saved.scale = nil, nil, nil
+        saved.width, saved.height, saved.scale, saved.maximized = nil, nil, nil, nil
         local wide, high = usualSize()
         resize(wide, high, windowPlace())
+        if sizing.showFull then sizing.showFull() end
         return
       end
       local place = windowPlace()
@@ -3614,8 +3695,9 @@ do
       note:Hide()
       if done.wide then
         local saved = settings()
-        saved.width, saved.height, saved.scale = done.wide, done.high, nil
+        saved.width, saved.height, saved.scale, saved.maximized = done.wide, done.high, nil, nil
         resize(done.wide, done.high, done)
+        if sizing.showFull then sizing.showFull() end
       else
         selectTab(currentTab)
       end
@@ -3677,7 +3759,7 @@ local function build()
   -- The crown's medallion covers the middle of the title strip, so the
   -- title goes to the top bar's right side then.
   ui.tabName = label(window, "name")
-  ui.tabName:SetPoint("TOPRIGHT", window, "TOPRIGHT", -46, -TITLE_HEIGHT - 16)
+  ui.tabName:SetPoint("TOPRIGHT", window, "TOPRIGHT", -72, -TITLE_HEIGHT - 16)
   if crowned then ui.title:Hide() else ui.tabName:Hide() end
   local close = CreateFrame("Button", nil, top, "UIPanelCloseButton")
   if crowned then
@@ -3688,6 +3770,7 @@ local function build()
   end
   close:SetFrameLevel(511)
   close:SetScript("OnClick", function() window:Hide() end)
+  sizing.fullButton(top, close, 511)
   sizing.grip(top, 512)
 
   -- Top bar: who this is, and the two things to press.

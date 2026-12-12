@@ -66,7 +66,8 @@ Any other script can read the file too: it is plain, flat Lua.
 ## Commands
 
 - `/warkit` opens the window. Drag the grip in its bottom right corner to resize it; a right-click on the grip
-  brings back the usual size. The tabs on its right edge switch pages:
+  brings back the usual size. The button beside the close button maximises the window, and gives it back its
+  size on a second click. The tabs on its right edge switch pages:
   - **Overview**: your rank and Rank Points with the rewards of the next rank, your honor and Marks of Honor,
     your standing with the four battleground factions, and your gear in short.
   - **Paths**: every gear slot with the status of its best PvP reward (Ready, Quest, the share of the price you

@@ -67,6 +67,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   opens. An address can
   be copied: click it and press Ctrl+C.
 - The Settings tab no longer has a button for the window's position.
+- A button beside the window's close button maximises it: the window fills the screen, and a second click
+  gives it back the size and place it had. A window left maximised opens maximised.
 - The line under the window's top art shows your class and side with their icons.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
@@ -79,8 +81,6 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 ### Fixed
 
-- The rank emblem on the Overview tab no longer has a coloured edge around its ring: your side's colour is
-  inside the ring, as in the game's own PvP panel.
 - The art along the top of the window no longer smears between its ends and the medallion: the rails are
   plain at every width.
 - The names over other characters' heads no longer show through the window. The window still steps behind the
