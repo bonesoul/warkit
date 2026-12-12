@@ -537,6 +537,7 @@ local DOT = "  \194\183  "                 -- a middle dot between two facts
 local DASH = "\226\128\148"                -- a long dash
 
 local GOLD = { 1, 0.82, 0 }               -- headings and labels
+local WHITE = { 0.95, 0.93, 0.9 }         -- values
 local DIM = { 0.66, 0.61, 0.53 }          -- hints
 local LINE = { 0.44, 0.33, 0.17 }         -- thin lines
 local EDGE = { 0.5, 0.39, 0.2 }           -- edges of plain boxes
@@ -641,8 +642,21 @@ local function atlasPiece(parent, name, layer, cutLeft, cutRight)
   return texture, width * (1 - cutLeft - cutRight), height
 end
 
-local function label(parent, template, text)
-  local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
+-- Text in one of the styles of STYLES: the game's standard font at a set size.
+local STYLES = {
+  gold = { 14, GOLD }, white = { 14, WHITE }, mid = { 13, WHITE }, goldSmall = { 13, GOLD },
+  small = { 12, WHITE }, dim = { 12, DIM }, tiny = { 11, DIM }, strip = { 12, GOLD },
+  name = { 16, GOLD }, hero = { 18, WHITE }, big = { 23, WHITE },
+}
+local function fontSize(fs, size)
+  local face = type(_G.STANDARD_TEXT_FONT) == "string" and _G.STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+  pcall(fs.SetFont, fs, face, size, "")
+end
+local function label(parent, style, text)
+  local spec = STYLES[style or "small"] or STYLES.small
+  local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  fontSize(fs, spec[1])
+  fs:SetTextColor(spec[2][1], spec[2][2], spec[2][3])
   if text then fs:SetText(text) end
   return fs
 end
@@ -684,7 +698,8 @@ end
 -- A section title bar: the character sheet's bronze bar, stretched between
 -- its two caps, or a plain plate when the client does not have it.
 -- .text is the title, .note a small remark on the right.
-local HEADER_HEIGHT = 24
+local HEADER_HEIGHT = 32
+local HEADER_ART = 26
 local function headerBar(parent, width, text)
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetSize(width, HEADER_HEIGHT)
@@ -692,10 +707,10 @@ local function headerBar(parent, width, text)
   local right = atlasPiece(frame, "UI-Character-Info-Title", "BACKGROUND", 0.78, 0)
   local middle = atlasPiece(frame, "UI-Character-Info-Title", "BACKGROUND", 0.3, 0.3)
   if left and right and middle then
-    local cap = HEADER_HEIGHT * leftWidth / leftHeight
-    left:SetSize(cap, HEADER_HEIGHT)
+    local cap = HEADER_ART * leftWidth / leftHeight
+    left:SetSize(cap, HEADER_ART)
     left:SetPoint("LEFT", frame, "LEFT", 0, 0)
-    right:SetSize(cap, HEADER_HEIGHT)
+    right:SetSize(cap, HEADER_ART)
     right:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
     middle:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
     middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 0, 0)
@@ -703,11 +718,15 @@ local function headerBar(parent, width, text)
     if left then left:Hide() end
     if right then right:Hide() end
     if middle then middle:Hide() end
-    box(frame, 0.24, 0.17, 0.09, 0.95, EDGE)
+    local plate = CreateFrame("Frame", nil, frame)
+    plate:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    plate:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
+    plate:SetHeight(HEADER_ART)
+    box(plate, 0.24, 0.17, 0.09, 0.95, EDGE)
   end
-  frame.text = label(frame, "GameFontHighlight", text)
-  frame.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
-  frame.note = label(frame, "GameFontDisableSmall")
+  frame.text = label(frame, "white", text)
+  frame.text:SetPoint("CENTER", frame, "CENTER", 0, 1)
+  frame.note = label(frame, "dim")
   frame.note:SetPoint("RIGHT", frame, "RIGHT", -14, 0)
   return frame
 end
@@ -728,16 +747,16 @@ end
 
 -- A row with a gold label on the left and a white value on the right; the
 -- value takes the room the label leaves.
-local STAT_ROW_HEIGHT = 26
+local STAT_ROW_HEIGHT = 27
 local function statRow(parent, width, index, text)
   local row = CreateFrame("Frame", nil, parent)
   row:SetSize(width, STAT_ROW_HEIGHT)
   if index % 2 == 1 then stripe(row) end
-  row.label = label(row, "GameFontNormal", text)
-  row.label:SetPoint("LEFT", row, "LEFT", 8, 0)
-  row.value = label(row, "GameFontHighlight")
-  row.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-  row.value:SetPoint("LEFT", row.label, "RIGHT", 8, 0)
+  row.label = label(row, "gold", text)
+  row.label:SetPoint("LEFT", row, "LEFT", 12, 0)
+  row.value = label(row, "white")
+  row.value:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+  row.value:SetPoint("LEFT", row.label, "RIGHT", 10, 0)
   row.value:SetJustifyH("RIGHT")
   oneLine(row.value)
   return row
@@ -745,7 +764,7 @@ end
 
 -- A list row that can be clicked: icon, gold label, white value on the right.
 -- The label takes the room the value leaves. row.pick marks the chosen row.
-local ROW_HEIGHT = 26
+local ROW_HEIGHT = 27
 local function listRow(parent, width, index, height)
   height = height or ROW_HEIGHT
   local row = CreateFrame("Button", nil, parent)
@@ -761,12 +780,12 @@ local function listRow(parent, width, index, height)
   fill(glow, 1, 0.82, 0, 0.08)
   row.icon = row:CreateTexture(nil, "ARTWORK")
   row.icon:SetSize(height - 6, height - 6)
-  row.icon:SetPoint("LEFT", row, "LEFT", 6, 0)
-  row.value = label(row, "GameFontHighlight")
-  row.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+  row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+  row.value = label(row, "white")
+  row.value:SetPoint("RIGHT", row, "RIGHT", -12, 0)
   row.value:SetJustifyH("RIGHT")
-  row.label = label(row, "GameFontNormal")
-  row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+  row.label = label(row, "gold")
+  row.label:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
   row.label:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
   row.label:SetJustifyH("LEFT")
   oneLine(row.label)
@@ -793,12 +812,12 @@ end
 local function tile(parent, width, height, title)
   local frame = cardFrame(parent)
   frame:SetSize(width, height)
-  frame.title = label(frame, "GameFontNormal", title)
-  frame.title:SetPoint("TOP", frame, "TOP", 0, -13)
-  frame.count = label(frame, "GameFontHighlightLarge", "0")
+  frame.title = label(frame, "goldSmall", title)
+  frame.title:SetPoint("TOP", frame, "TOP", 0, -14)
+  frame.count = label(frame, "big", "0")
   frame.count:SetPoint("TOP", frame.title, "BOTTOM", 0, -5)
-  frame.remark = label(frame, "GameFontHighlightSmall")
-  frame.remark:SetPoint("BOTTOM", frame, "BOTTOM", 0, 13)
+  frame.remark = label(frame, "dim")
+  frame.remark:SetPoint("TOP", frame.count, "BOTTOM", 0, -6)
   frame.button = CreateFrame("Button", nil, frame)
   frame.button:SetAllPoints(frame)
   local glow = frame.button:CreateTexture(nil, "HIGHLIGHT")
@@ -858,7 +877,7 @@ local function statusBar(parent, width, height, colour)
   bar:SetMinMaxValues(0, 1)
   bar:SetValue(0)
   box(bar, 0, 0, 0, 0.75, { 0.3, 0.23, 0.12, 1 })
-  bar.text = label(bar, "GameFontHighlightSmall")
+  bar.text = label(bar, "small")
   bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
   return bar
 end
@@ -874,10 +893,10 @@ local function redButton(parent, width, text, onClick)
     local glow = button:CreateTexture(nil, "HIGHLIGHT")
     glow:SetAllPoints(button)
     fill(glow, 1, 0.82, 0.3, 0.12)
-    local caption = label(button, "GameFontNormalSmall", text)
+    local caption = label(button, "goldSmall", text)
     caption:SetPoint("CENTER", button, "CENTER", 0, 0)
   end
-  button:SetSize(width, 22)
+  button:SetSize(width, 24)
   button:SetScript("OnClick", function(self)
     local ok, err = pcall(onClick, self)
     if not ok then say("that did not work - " .. tostring(err)) end
@@ -914,6 +933,27 @@ local function showEmblem(frame, side, rank, fallbackIcon)
   frame.badge:SetTexture(fallbackIcon)
 end
 
+-- A scrolling area with the game's thin scroll bar beside it, or the classic
+-- scroll frame when the client does not have that bar.
+local function scrollPane(parent, name)
+  local util = _G.ScrollUtil
+  if type(util) == "table" and type(util.InitScrollFrameWithScrollBar) == "function" then
+    local madeBar, bar = pcall(CreateFrame, "EventFrame", nil, parent, "MinimalScrollBar")
+    if madeBar and type(bar) == "table" then
+      local scroll = CreateFrame("ScrollFrame", name, parent)
+      bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 6, -2)
+      bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 6, 2)
+      if pcall(util.InitScrollFrameWithScrollBar, scroll, bar) then
+        if type(bar.SetHideIfUnscrollable) == "function" then pcall(bar.SetHideIfUnscrollable, bar, true) end
+        return scroll
+      end
+      pcall(bar.Hide, bar)
+      pcall(scroll.Hide, scroll)
+    end
+  end
+  return CreateFrame("ScrollFrame", name, parent, "UIPanelScrollFrameTemplate")
+end
+
 local function makeMovable(frame)
   frame:SetMovable(true)
   frame:EnableMouse(true)
@@ -928,14 +968,15 @@ end
 ------------------------------------------------------------------------------
 
 local WIDTH, HEIGHT = 1000, 800
-local TITLE_HEIGHT, TOP_HEIGHT, FOOT_HEIGHT, PAD = 21, 48, 26, 16
+local TITLE_HEIGHT, TOP_HEIGHT, FOOT_HEIGHT, PAD = 21, 48, 26, 22
 local BODY_WIDTH = WIDTH - 2 * PAD
-local BODY_TOP = TITLE_HEIGHT + TOP_HEIGHT + 12
-local BODY_HEIGHT = HEIGHT - BODY_TOP - FOOT_HEIGHT - 12
-local PANE_GAP = 24
-local PANE_WIDTH = (BODY_WIDTH - PANE_GAP) / 2
-local TILE_HEIGHT = 80
-local CLOSEST_ROWS = 13
+local BODY_TOP = TITLE_HEIGHT + TOP_HEIGHT + 18
+local BODY_HEIGHT = HEIGHT - BODY_TOP - FOOT_HEIGHT - 14
+local PANE_WIDTH = 450                     -- room is left beside a pane for a scroll bar
+local PANE_RIGHT = BODY_WIDTH / 2 + 12     -- where the right pane starts
+local TILE_HEIGHT, TILE_GAP = 104, 14
+local SECTION_GAP = 10
+local CLOSEST_ROWS = 11
 
 local TAB_ORDER = { "gear", "all", "rank", "rep", "guide", "settings" }
 local TAB_TITLES = { gear = "Gear", all = "All Gear", rank = "Honor & Rank", rep = "Reputation", guide = "Guide", settings = "Settings" }
@@ -1043,7 +1084,7 @@ local function panes(page, top, divider)
   left:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -top)
   local right = CreateFrame("Frame", nil, page)
   right:SetSize(PANE_WIDTH, height)
-  right:SetPoint("TOPLEFT", page, "TOPLEFT", PANE_WIDTH + PANE_GAP, -top)
+  right:SetPoint("TOPLEFT", page, "TOPLEFT", PANE_RIGHT, -top)
   if divider then
     local line = page:CreateTexture(nil, "ARTWORK")
     line:SetWidth(1)
@@ -1059,44 +1100,44 @@ local function headerAt(pane, y, text, note)
   local bar = headerBar(pane, PANE_WIDTH, text)
   bar:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -y)
   if note then bar.note:SetText(note) end
-  return bar, y + HEADER_HEIGHT + 4
+  return bar, y + HEADER_HEIGHT + 2
 end
 
 -- The detail of one reward: a card with icon and name, price, what is still
 -- needed, and a bar for how much of the price is held.
-local DETAIL_HEIGHT = 160
+local DETAIL_HEIGHT = 166
 local function buildDetail(parent, width)
   local detail = CreateFrame("Frame", nil, parent)
   detail:SetSize(width, DETAIL_HEIGHT)
   local card = cardFrame(detail)
-  card:SetSize(width, 76)
+  card:SetSize(width, 82)
   card:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
   detail.iconButton = CreateFrame("Button", nil, card)
-  detail.iconButton:SetSize(50, 50)
-  detail.iconButton:SetPoint("LEFT", card, "LEFT", 12, 0)
+  detail.iconButton:SetSize(46, 46)
+  detail.iconButton:SetPoint("LEFT", card, "LEFT", 18, 0)
   detail.icon = detail.iconButton:CreateTexture(nil, "ARTWORK")
   detail.icon:SetAllPoints(detail.iconButton)
   detail.iconButton:SetScript("OnEnter", showTip)
   detail.iconButton:SetScript("OnLeave", hideTip)
-  detail.name = label(card, "GameFontNormalLarge")
-  detail.name:SetPoint("TOPLEFT", detail.iconButton, "TOPRIGHT", 10, 1)
+  detail.name = label(card, "name")
+  detail.name:SetPoint("TOPLEFT", detail.iconButton, "TOPRIGHT", 12, 4)
   detail.name:SetPoint("RIGHT", card, "RIGHT", -10, 0)
   detail.name:SetJustifyH("LEFT")
   oneLine(detail.name)
-  detail.level = label(card, "GameFontHighlightSmall")
-  detail.level:SetPoint("TOPLEFT", detail.name, "BOTTOMLEFT", 0, -5)
-  detail.source = label(card, "GameFontHighlightSmall")
+  detail.level = label(card, "small")
+  detail.level:SetPoint("TOPLEFT", detail.name, "BOTTOMLEFT", 0, -3)
+  detail.source = label(card, "small")
   detail.source:SetPoint("TOPLEFT", detail.level, "BOTTOMLEFT", 0, -4)
   detail.source:SetPoint("RIGHT", card, "RIGHT", -10, 0)
   detail.source:SetJustifyH("LEFT")
   tint(detail.source, DIM)
   oneLine(detail.source)
   detail.price = statRow(detail, width, 1, "Price")
-  detail.price:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -82)
+  detail.price:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -88)
   detail.need = statRow(detail, width, 2, "Still needed")
-  detail.need:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -108)
-  detail.bar = statusBar(detail, width, 20, { 0.85, 0.65, 0.1 })
-  detail.bar:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -140)
+  detail.need:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -115)
+  detail.bar = statusBar(detail, width, 18, { 0.85, 0.65, 0.1 })
+  detail.bar:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -148)
   return detail
 end
 
@@ -1156,12 +1197,12 @@ local function buildGearPage(page)
 
   -- Honor, the four marks and the rank.
   local count = 6
-  local tileWidth = (BODY_WIDTH - (count - 1) * 8) / count
+  local tileWidth = (BODY_WIDTH - (count - 1) * TILE_GAP) / count
   out.tiles = {}
   for index = 1, 5 do
     local key = MARK_ORDER[index - 1]
     local chip = tile(page, tileWidth, TILE_HEIGHT, index == 1 and "Honor" or (BG_NAMES[key] or key))
-    chip:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * (tileWidth + 8), 0)
+    chip:SetPoint("TOPLEFT", page, "TOPLEFT", (index - 1) * (tileWidth + TILE_GAP), 0)
     if index == 1 then
       chip.button.tip = "Honor Points"
       chip.button.tipMore = "Click for your rank and its rewards."
@@ -1174,25 +1215,26 @@ local function buildGearPage(page)
     out.tiles[index] = chip
   end
   local rankTile = tile(page, tileWidth, TILE_HEIGHT, "")
-  rankTile:SetPoint("TOPLEFT", page, "TOPLEFT", 5 * (tileWidth + 8), 0)
+  rankTile:SetPoint("TOPLEFT", page, "TOPLEFT", 5 * (tileWidth + TILE_GAP), 0)
   rankTile.count:Hide()
-  rankTile.emblem = emblem(rankTile, 52)
-  rankTile.emblem:SetPoint("LEFT", rankTile, "LEFT", 10, 0)
+  rankTile.emblem = emblem(rankTile, 50)
+  rankTile.emblem:SetPoint("LEFT", rankTile, "LEFT", 8, 0)
   rankTile.title:ClearAllPoints()
-  rankTile.title:SetPoint("TOPLEFT", rankTile.emblem, "TOPRIGHT", 8, -3)
+  rankTile.title:SetPoint("TOPLEFT", rankTile.emblem, "TOPRIGHT", 6, -2)
   rankTile.title:SetPoint("RIGHT", rankTile, "RIGHT", -8, 0)
   rankTile.title:SetJustifyH("LEFT")
   oneLine(rankTile.title)
-  rankTile.bar = statusBar(rankTile, tileWidth - 52 - 30, 12, { 0.2, 0.7, 0.2 })
+  rankTile.bar = statusBar(rankTile, tileWidth - 50 - 24, 12, { 0.2, 0.7, 0.2 })
   rankTile.bar:SetPoint("TOPLEFT", rankTile.title, "BOTTOMLEFT", 0, -6)
   rankTile.remark:ClearAllPoints()
-  rankTile.remark:SetPoint("TOPLEFT", rankTile.bar, "BOTTOMLEFT", 0, -4)
+  rankTile.remark:SetPoint("TOPLEFT", rankTile.bar, "BOTTOMLEFT", 0, -5)
+  fontSize(rankTile.remark, 11)
   rankTile.button.tip = "PvP Rank"
   rankTile.button.tipMore = "Click for your rank and its rewards."
   rankTile.button:SetScript("OnClick", function() selectTab("rank") end)
   out.rankTile = rankTile
 
-  local left, right, height = panes(page, TILE_HEIGHT + 12, false)
+  local left, right, height = panes(page, TILE_HEIGHT + TILE_GAP, false)
 
   -- The slots.
   local y
@@ -1206,7 +1248,7 @@ local function buildGearPage(page)
     row.label:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
     row.label:SetWidth(84)
     row.label:SetText(slot.label)
-    row.name = label(row, "GameFontHighlightSmall")
+    row.name = label(row, "mid")
     row.name:SetPoint("LEFT", row.label, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
     row.name:SetJustifyH("LEFT")
@@ -1214,13 +1256,13 @@ local function buildGearPage(page)
     row:SetScript("OnClick", selectItem)
     out.slotRows[index] = row
   end
-  y = y + #SLOTS * ROW_HEIGHT + 8
+  y = y + #SLOTS * ROW_HEIGHT + SECTION_GAP
 
   -- Where things stand.
   local _
   _, y = headerAt(left, y, "Progress")
   out.stats = {}
-  for index, spec in ipairs({ { "ready", "Ready to buy" }, { "quests", "From quests" }, { "closest", "Closest upgrade" } }) do
+  for index, spec in ipairs({ { "ready", "Ready to buy" }, { "quests", "From quests" } }) do
     local row = statRow(left, PANE_WIDTH, index, spec[2])
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     out.stats[spec[1]] = row
@@ -1231,7 +1273,7 @@ local function buildGearPage(page)
   out.detailBar, y = headerAt(right, y, "Next Upgrade", "what to go for first")
   out.detail = buildDetail(right, PANE_WIDTH)
   out.detail:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y)
-  y = y + DETAIL_HEIGHT + 8
+  y = y + DETAIL_HEIGHT + SECTION_GAP
   _, y = headerAt(right, y, "Closest Upgrades", "one per slot")
   out.closest = {}
   local rows = math.min(CLOSEST_ROWS, math.floor((height - y) / ROW_HEIGHT))
@@ -1239,7 +1281,7 @@ local function buildGearPage(page)
     local row = listRow(right, PANE_WIDTH, index)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
     row.value:SetWidth(52)
-    row.slot = label(row, "GameFontDisableSmall")
+    row.slot = label(row, "dim")
     row.slot:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     row.slot:SetJustifyH("RIGHT")
     row.label:ClearAllPoints()
@@ -1248,7 +1290,7 @@ local function buildGearPage(page)
     row:SetScript("OnClick", selectItem)
     out.closest[index] = row
   end
-  out.closestEmpty = label(right, "GameFontDisableSmall", "Nothing from PvP beats what you wear.")
+  out.closestEmpty = label(right, "dim", "Nothing from PvP beats what you wear.")
   out.closestEmpty:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - 6)
 
   out.refresh = function(state, slots, nextList, summary)
@@ -1320,13 +1362,6 @@ local function buildGearPage(page)
 
     out.stats.ready.value:SetText("|cff40ff40" .. summary.ready .. "|r  " .. (summary.ready == 1 and "reward" or "rewards"))
     out.stats.quests.value:SetText("|cff66c7ff" .. summary.quests .. "|r  " .. (summary.quests == 1 and "reward" or "rewards"))
-    if not slots then
-      out.stats.closest.value:SetText("|cffff6060reward data is missing|r")
-    elseif #nextList == 0 then
-      out.stats.closest.value:SetText("|cff808080nothing beats what you wear|r")
-    else
-      out.stats.closest.value:SetText(nameOf(nextList[1].item) .. "  " .. statusText(nextList[1]))
-    end
   end
   return out
 end
@@ -1335,17 +1370,17 @@ end
 -- The full list on the left; the chosen reward, what is worn in its slot and
 -- the slot's other rewards on the right.
 
-local BOARD_WIDTH = PANE_WIDTH - 26
-local BOARD_HEIGHTS = { header = 28, item = 40, plain = 22 }
+local BOARD_WIDTH = PANE_WIDTH
+local BOARD_HEIGHTS = { header = 30, item = 44, plain = 24 }
 
 local function buildAllPage(page)
   local out = {}
   local left, right = panes(page, 0, true)
 
   local _, y = headerAt(left, 0, "All Gear", "click a reward")
-  local scroll = CreateFrame("ScrollFrame", "WarkitScroll", left, "UIPanelScrollFrameTemplate")
+  local scroll = scrollPane(left, "WarkitScroll")
   scroll:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y)
-  scroll:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", -24, 0)
+  scroll:SetPoint("BOTTOMRIGHT", left, "BOTTOMRIGHT", 0, 0)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(BOARD_WIDTH, 1)
   scroll:SetScrollChild(content)
@@ -1364,15 +1399,15 @@ local function buildAllPage(page)
     glow:SetAllPoints(row)
     fill(glow, 1, 0.82, 0, 0.08)
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(30, 30)
-    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
-    row.right = label(row, "GameFontHighlight")
-    row.right:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -6)
+    row.icon:SetSize(32, 32)
+    row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+    row.right = label(row, "white")
+    row.right:SetPoint("TOPRIGHT", row, "TOPRIGHT", -12, -7)
     row.right:SetJustifyH("RIGHT")
-    row.left = label(row, "GameFontNormal")
+    row.left = label(row, "gold")
     row.left:SetJustifyH("LEFT")
     oneLine(row.left)
-    row.sub = label(row, "GameFontHighlightSmall")
+    row.sub = label(row, "small")
     row.sub:SetJustifyH("LEFT")
     oneLine(row.sub)
     row:SetScript("OnEnter", showTip)
@@ -1386,7 +1421,7 @@ local function buildAllPage(page)
   out.detailBar, y = headerAt(right, y, "Selected Reward")
   out.detail = buildDetail(right, PANE_WIDTH)
   out.detail:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y)
-  y = y + DETAIL_HEIGHT + 8
+  y = y + DETAIL_HEIGHT + SECTION_GAP
   out.wornBar, y = headerAt(right, y, "You Wear")
   out.worn = {}
   for index = 1, 2 do
@@ -1394,16 +1429,16 @@ local function buildAllPage(page)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
     out.worn[index] = row
   end
-  out.wornEmpty = label(right, "GameFontDisableSmall", "nothing in this slot")
+  out.wornEmpty = label(right, "dim", "nothing in this slot")
   out.wornEmpty:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - 5)
-  y = y + 2 * ROW_HEIGHT + 8
+  y = y + 2 * ROW_HEIGHT + SECTION_GAP
   out.othersBar, y = headerAt(right, y, "Rewards for This Slot")
   out.others = {}
   for index = 1, MAX_PER_SLOT do
     local row = listRow(right, PANE_WIDTH, index)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * ROW_HEIGHT)
     row.value:SetWidth(52)
-    row.level = label(row, "GameFontDisableSmall")
+    row.level = label(row, "dim")
     row.level:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
     row.level:SetJustifyH("RIGHT")
     row.label:ClearAllPoints()
@@ -1412,7 +1447,7 @@ local function buildAllPage(page)
     row:SetScript("OnClick", selectItem)
     out.others[index] = row
   end
-  out.more = label(right, "GameFontDisableSmall")
+  out.more = label(right, "dim")
   out.more:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - MAX_PER_SLOT * ROW_HEIGHT - 6)
 
   out.refresh = function(state, slots, nextList)
@@ -1439,7 +1474,7 @@ local function buildAllPage(page)
         band = 0
         row.band:Hide()
         row.icon:Hide()
-        row.left:SetPoint("LEFT", row, "LEFT", 4, -3)
+        row.left:SetPoint("LEFT", row, "LEFT", 8, -3)
         row.left:SetPoint("RIGHT", row, "RIGHT", -4, -3)
         row.left:SetText("|cffffd100" .. line.header .. "|r")
         row.right:SetText("")
@@ -1450,17 +1485,17 @@ local function buildAllPage(page)
         if chosen and line.id == chosen.id then row.pick:Show() end
         row.icon:SetTexture(itemIcon(line.id))
         row.icon:Show()
-        row.left:SetPoint("TOPLEFT", row, "TOPLEFT", 42, -6)
+        row.left:SetPoint("TOPLEFT", row, "TOPLEFT", 48, -7)
         row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
         row.left:SetText(tostring(line.text or ""))
         row.right:SetText(line.right or "")
-        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 42, 6)
-        row.sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 7)
+        row.sub:SetPoint("RIGHT", row, "RIGHT", -12, 0)
         row.sub:SetText(line.sub or "")
       else
         row.band:Hide()
         row.icon:Hide()
-        row.left:SetPoint("LEFT", row, "LEFT", 42, 0)
+        row.left:SetPoint("LEFT", row, "LEFT", 48, 0)
         row.left:SetPoint("RIGHT", row, "RIGHT", -4, 0)
         row.left:SetText(tostring(line.text or ""))
         row.right:SetText("")
@@ -1529,7 +1564,7 @@ local function gearByRank(state)
 end
 
 local REWARD_ROWS = 3
-local REWARD_HEIGHT = 28
+local REWARD_HEIGHT = 30
 
 local function buildRankPage(page)
   local out = {}
@@ -1538,19 +1573,18 @@ local function buildRankPage(page)
   local markIDs = type(data) == "table" and type(data.marks) == "table" and data.marks or {}
 
   -- The rank.
-  out.emblem = emblem(left, 116)
-  out.emblem:SetPoint("TOPLEFT", left, "TOPLEFT", 28, -10)
-  out.name = label(left, "GameFontNormalLarge")
-  out.name:SetPoint("TOPLEFT", out.emblem, "TOPRIGHT", 28, -12)
-  out.sub = label(left, "GameFontHighlightSmall")
-  out.sub:SetPoint("TOPLEFT", out.name, "BOTTOMLEFT", 0, -4)
-  tint(out.sub, DIM)
-  out.points = label(left, "GameFontNormal")
+  out.emblem = emblem(left, 124)
+  out.emblem:SetPoint("TOPLEFT", left, "TOPLEFT", 30, -26)
+  out.name = label(left, "hero")
+  out.name:SetPoint("TOPLEFT", out.emblem, "TOPRIGHT", 30, -18)
+  out.sub = label(left, "dim")
+  out.sub:SetPoint("TOPLEFT", out.name, "BOTTOMLEFT", 0, -5)
+  out.points = label(left, "goldSmall")
   out.points:SetPoint("TOPLEFT", out.sub, "BOTTOMLEFT", 0, -18)
-  out.bar = statusBar(left, PANE_WIDTH - 116 - 28 - 28 - 12, 18, { 0.2, 0.7, 0.2 })
+  out.bar = statusBar(left, PANE_WIDTH - 124 - 30 - 30 - 12, 18, { 0.2, 0.7, 0.2 })
   out.bar:SetPoint("TOPLEFT", out.points, "BOTTOMLEFT", 0, -6)
 
-  local y = 144
+  local y = 180
   out.rewardsBar, y = headerAt(left, y, "Next Rewards")
   out.rewards = {}
   for index = 1, REWARD_ROWS do
@@ -1558,7 +1592,7 @@ local function buildRankPage(page)
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * REWARD_HEIGHT)
     out.rewards[index] = row
   end
-  out.rewardsNote = label(left, "GameFontHighlightSmall")
+  out.rewardsNote = label(left, "small")
   out.rewardsNote:SetPoint("TOPLEFT", left, "TOPLEFT", 8, -y - REWARD_ROWS * REWARD_HEIGHT - 4)
   out.rewardsNote:SetWidth(PANE_WIDTH - 16)
   out.rewardsNote:SetJustifyH("LEFT")
@@ -1574,7 +1608,7 @@ local function buildRankPage(page)
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     out.stats[spec[1]] = row
   end
-  y = y + 4 * STAT_ROW_HEIGHT + 8
+  y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Marks of Honor")
   out.marks = {}
@@ -1595,18 +1629,21 @@ local function buildRankPage(page)
     local row = listRow(right, PANE_WIDTH, rank + 1)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - rank * ROW_HEIGHT)
     row.icon:Hide()
-    row.number = label(row, "GameFontHighlight", tostring(rank))
-    row.number:SetPoint("RIGHT", row, "LEFT", 28, 0)
+    row.number = label(row, "mid", tostring(rank))
+    row.number:SetPoint("RIGHT", row, "LEFT", 26, 0)
     row.number:SetJustifyH("RIGHT")
     row.label:ClearAllPoints()
-    row.label:SetPoint("LEFT", row, "LEFT", 38, 0)
-    row.label:SetWidth(150)
-    row.value:SetWidth(60)
-    row.gear = label(row, "GameFontHighlightSmall")
+    row.label:SetPoint("LEFT", row, "LEFT", 36, 0)
+    row.label:SetWidth(146)
+    row.value:SetWidth(50)
+    fontSize(row.label, 13)
+    fontSize(row.value, 13)
+    row.gear = label(row, "small")
     row.gear:SetPoint("RIGHT", row.value, "LEFT", -6, 0)
-    row.gear:SetWidth(66)
+    row.gear:SetWidth(58)
+    oneLine(row.gear)
     row.gear:SetJustifyH("RIGHT")
-    row.reward = label(row, "GameFontHighlightSmall")
+    row.reward = label(row, "small")
     row.reward:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
     row.reward:SetPoint("RIGHT", row.gear, "LEFT", -6, 0)
     row.reward:SetJustifyH("LEFT")
@@ -1614,7 +1651,7 @@ local function buildRankPage(page)
     oneLine(row.reward)
     out.ladder[rank] = row
   end
-  out.ladderNote = label(right, "GameFontHighlightSmall",
+  out.ladderNote = label(right, "small",
     "A rank unlocks its rewards at the honor vendor. Epic Premier pieces need a rank, the rare piece and an Emboldened Seal.")
   out.ladderNote:SetPoint("TOPLEFT", right, "TOPLEFT", 8, -y - (MAX_RANK + 1) * ROW_HEIGHT - 10)
   out.ladderNote:SetWidth(PANE_WIDTH - 16)
@@ -1698,7 +1735,7 @@ local function buildRankPage(page)
       end
       local list = step > 0 and rankRewards(step) or {}
       row.reward:SetText(list[1] and list[1].text or "")
-      row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " piece" or " pieces")) or "")
+      row.gear:SetText(counts[step] and (counts[step] .. (counts[step] == 1 and " item" or " items")) or "")
       row.value:SetText(step > 0 and RANK_TOTALS[step] and number(RANK_TOTALS[step]) or "")
     end
   end
@@ -1741,16 +1778,16 @@ local function buildRepPage(page)
   out.factions = {}
   for index, key in ipairs(MARK_ORDER) do
     local card = cardFrame(left)
-    card:SetSize(PANE_WIDTH, 80)
-    card:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * 88)
-    card.title = label(card, "GameFontNormal", BG_NAMES[key] or key)
+    card:SetSize(PANE_WIDTH, 84)
+    card:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * 92)
+    card.title = label(card, "gold", BG_NAMES[key] or key)
     card.title:SetPoint("TOPLEFT", card, "TOPLEFT", 14, -14)
-    card.faction = label(card, "GameFontHighlightSmall")
+    card.faction = label(card, "small")
     card.faction:SetPoint("LEFT", card.title, "RIGHT", 8, 0)
     tint(card.faction, DIM)
-    card.marks = label(card, "GameFontHighlightSmall")
+    card.marks = label(card, "small")
     card.marks:SetPoint("TOPRIGHT", card, "TOPRIGHT", -14, -15)
-    card.bar = statusBar(card, PANE_WIDTH - 28, 20, { 0.7, 0.55, 0.15 })
+    card.bar = statusBar(card, PANE_WIDTH - 28, 18, { 0.7, 0.55, 0.15 })
     card.bar:SetPoint("BOTTOM", card, "BOTTOM", 0, 14)
     out.factions[index] = card
   end
@@ -1765,7 +1802,7 @@ local function buildRepPage(page)
       row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (line - 1) * STAT_ROW_HEIGHT)
       section.rows[standing] = row
     end
-    y = y + #STANDING_ORDER * STAT_ROW_HEIGHT + 8
+    y = y + #STANDING_ORDER * STAT_ROW_HEIGHT + SECTION_GAP
     out.sections[index] = section
   end
 
@@ -1813,7 +1850,7 @@ end
 -- Guide page --------------------------------------------------------------
 
 local function paragraph(pane, y, text)
-  local fs = label(pane, "GameFontHighlightSmall", text)
+  local fs = label(pane, "small", text)
   fs:SetPoint("TOPLEFT", pane, "TOPLEFT", 8, -y)
   fs:SetWidth(PANE_WIDTH - 16)
   fs:SetJustifyH("LEFT")
@@ -1836,7 +1873,7 @@ local function buildGuidePage(page)
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 5 * STAT_ROW_HEIGHT + 8
+  y = y + 5 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "The Tabs")
   for index, spec in ipairs({
@@ -1850,7 +1887,7 @@ local function buildGuidePage(page)
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 5 * STAT_ROW_HEIGHT + 8
+  y = y + 5 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Picking a Reward")
   paragraph(left, y + 2, "Click a slot or a reward to see its price, what you still need and where it comes from. "
@@ -1867,7 +1904,7 @@ local function buildGuidePage(page)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 4 * STAT_ROW_HEIGHT + 8
+  y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(right, y, "Commands")
   for index, spec in ipairs({
@@ -1880,7 +1917,7 @@ local function buildGuidePage(page)
     row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
   end
-  y = y + 4 * STAT_ROW_HEIGHT + 8
+  y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
 
   _, y = headerAt(right, y, "The Data")
   local data = WarkitData
@@ -1915,7 +1952,7 @@ local function checkBox(parent, onClick)
   return check
 end
 
-local SETTING_HEIGHT = 42
+local SETTING_HEIGHT = 46
 
 local function saveNow()
   local handler = type(SlashCmdList) == "table" and SlashCmdList.WARKIT or nil
@@ -1933,9 +1970,9 @@ local function buildSettingsPage(page)
     row:SetSize(PANE_WIDTH, SETTING_HEIGHT)
     row:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -y - (index - 1) * SETTING_HEIGHT)
     if index % 2 == 1 then stripe(row) end
-    row.title = label(row, "GameFontNormal", title)
-    row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -7)
-    row.hint = label(row, "GameFontHighlightSmall", hint)
+    row.title = label(row, "gold", title)
+    row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 12, -7)
+    row.hint = label(row, "small", hint)
     row.hint:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -3)
     tint(row.hint, DIM)
     return row
@@ -1944,17 +1981,17 @@ local function buildSettingsPage(page)
   local _, y = headerAt(left, 0, "Settings")
   local row = settingRow(left, y, 1, "Minimap button", "Show the Warkit button on the minimap.")
   out.minimap = checkBox(row, function() Warkit_ToggleMinimapButton() end)
-  out.minimap:SetPoint("RIGHT", row, "RIGHT", -8, 0)
-  y = y + SETTING_HEIGHT + 8
+  out.minimap:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+  y = y + SETTING_HEIGHT + SECTION_GAP
 
   _, y = headerAt(left, y, "Actions")
   row = settingRow(left, y, 1, "Save data", "Write your PvP progress to the saved file now.")
-  redButton(row, 110, "Save Now", saveNow):SetPoint("RIGHT", row, "RIGHT", -8, 0)
+  redButton(row, 110, "Save Now", saveNow):SetPoint("RIGHT", row, "RIGHT", -12, 0)
   row = settingRow(left, y, 2, "Window position", "Put this window back in the middle of the screen.")
   redButton(row, 110, "Reset", function()
     window:ClearAllPoints()
     window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-  end):SetPoint("RIGHT", row, "RIGHT", -8, 0)
+  end):SetPoint("RIGHT", row, "RIGHT", -12, 0)
 
   local data = WarkitData
   local version = api("C_AddOns", "GetAddOnMetadata", "Warkit", "Version") or api(nil, "GetAddOnMetadata", "Warkit", "Version")
@@ -1968,7 +2005,7 @@ local function buildSettingsPage(page)
     line:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     line.value:SetText(spec[2])
   end
-  y = y + 3 * STAT_ROW_HEIGHT + 8
+  y = y + 3 * STAT_ROW_HEIGHT + SECTION_GAP
   paragraph(right, y, "Warkit changes nothing in the game. It reads your character's data, shows it here and saves it to a file; "
     .. "it never buys, equips or moves anything.")
 
@@ -2009,6 +2046,7 @@ refresh = function()
   local look = lookOf(state)
   local rank = tonumber(state.rank) or 0
   ui.title:SetText("Warkit " .. DASH .. " " .. (TAB_TITLES[currentTab] or ""))
+  ui.tabName:SetText("Warkit " .. DASH .. " " .. (TAB_TITLES[currentTab] or ""))
   ui.sideIcon:SetTexture(look.icon)
   -- A character's name has two parts here: UnitName returns both.
   local name, surname = api(nil, "UnitName", "player")
@@ -2097,6 +2135,49 @@ local function metalFrame(frame)
   return holder
 end
 
+-- The game's Horde-versus-Alliance crown along the top edge: its two ends and
+-- its middle at their own size, with the plain rail between them stretched.
+-- False when the client does not have the piece.
+local CROWN = "perks-theme-hordevsalliance-tp-topbig"
+local CROWN_SCALE = 1
+local function crownArt(frame)
+  local holder = CreateFrame("Frame", nil, frame)
+  holder:SetAllPoints(frame)
+  holder:SetFrameLevel(505)
+  local made = {}
+  local function piece(from, to)
+    local texture, width, height = atlasPiece(holder, CROWN, "ARTWORK", from, 1 - to)
+    if not texture then return nil end
+    made[#made + 1] = texture
+    return texture, width * CROWN_SCALE, height * CROWN_SCALE
+  end
+  local left, leftWidth, height = piece(0, 0.3)
+  local middle, middleWidth = piece(0.34, 0.66)
+  local right, rightWidth = piece(0.74, 1)
+  local blue = piece(0.31, 0.33)
+  local red = piece(0.69, 0.71)
+  if not (left and middle and right and blue and red) then
+    for _, texture in ipairs(made) do texture:Hide() end
+    holder:Hide()
+    return false
+  end
+  -- A little under half of the piece stands above the window's edge.
+  local rise = height * 50 / 108
+  left:SetSize(leftWidth, height)
+  left:SetPoint("TOPLEFT", frame, "TOPLEFT", -18, rise)
+  right:SetSize(rightWidth, height)
+  right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 18, rise)
+  middle:SetSize(middleWidth, height)
+  middle:SetPoint("TOP", frame, "TOP", 0, rise)
+  -- The rails run a little way under the pieces they join, so no seam shows.
+  for _, texture in ipairs({ left, middle, right }) do texture:SetDrawLayer("ARTWORK", 2) end
+  blue:SetPoint("TOPLEFT", left, "TOPRIGHT", -4, 0)
+  blue:SetPoint("BOTTOMRIGHT", middle, "BOTTOMLEFT", 14, 0)
+  red:SetPoint("TOPLEFT", middle, "TOPRIGHT", -14, 0)
+  red:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 4, 0)
+  return true
+end
+
 local function build()
   window = CreateFrame("Frame", "WarkitWindow", UIParent)
   window:SetSize(WIDTH, HEIGHT)
@@ -2129,27 +2210,37 @@ local function build()
   end
 
   local chrome = metalFrame(window)
+  local crowned = crownArt(window)
 
   -- Title and close button, above the frame art.
   local top = CreateFrame("Frame", nil, chrome)
   top:SetAllPoints(window)
   top:SetFrameLevel(510)
-  ui.title = label(top, "GameFontNormal", "Warkit")
+  ui.title = label(top, "strip", "Warkit")
   ui.title:SetPoint("TOP", window, "TOP", 0, -5)
+  -- The crown's medallion covers the middle of the title strip, so the
+  -- title goes to the top bar's right side then.
+  ui.tabName = label(window, "name")
+  ui.tabName:SetPoint("TOPRIGHT", window, "TOPRIGHT", -46, -TITLE_HEIGHT - 16)
+  if crowned then ui.title:Hide() else ui.tabName:Hide() end
   local close = CreateFrame("Button", nil, top, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", window, "TOPRIGHT", 1, 0)
+  if crowned then
+    -- Under the crown's right end, in the top bar.
+    close:SetPoint("TOPRIGHT", window, "TOPRIGHT", -8, -TITLE_HEIGHT - 12)
+  else
+    close:SetPoint("TOPRIGHT", window, "TOPRIGHT", 1, 0)
+  end
   close:SetFrameLevel(511)
   close:SetScript("OnClick", function() window:Hide() end)
 
   -- Top bar: who this is, and the two things to press.
   ui.sideIcon = window:CreateTexture(nil, "ARTWORK")
   ui.sideIcon:SetSize(28, 28)
-  ui.sideIcon:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -TITLE_HEIGHT - 10)
-  ui.who = label(window, "GameFontNormalLarge")
+  ui.sideIcon:SetPoint("TOPLEFT", window, "TOPLEFT", 16, -TITLE_HEIGHT - 10)
+  ui.who = label(window, "name")
   ui.who:SetPoint("LEFT", ui.sideIcon, "RIGHT", 8, 0)
-  ui.whoMore = label(window, "GameFontHighlightSmall")
-  ui.whoMore:SetPoint("LEFT", ui.who, "RIGHT", 10, -1)
-  tint(ui.whoMore, DIM)
+  ui.whoMore = label(window, "dim")
+  ui.whoMore:SetPoint("LEFT", ui.who, "RIGHT", 12, -1)
   local topShade = window:CreateTexture(nil, "BACKGROUND", nil, -6)
   topShade:SetPoint("TOPLEFT", window, "TOPLEFT", 2, -TITLE_HEIGHT)
   topShade:SetPoint("BOTTOMRIGHT", window, "TOPRIGHT", -2, -TITLE_HEIGHT - TOP_HEIGHT)
@@ -2170,12 +2261,12 @@ local function build()
   footShade:SetPoint("TOPLEFT", footLine, "BOTTOMLEFT", 0, 0)
   footShade:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -4, 4)
   fill(footShade, BODY[1], BODY[2], BODY[3], 1)
-  ui.status = label(window, "GameFontHighlightSmall")
-  ui.status:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", PAD, 10)
+  ui.status = label(window, "small")
+  ui.status:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", 16, 10)
   local data = WarkitData
   local version = api("C_AddOns", "GetAddOnMetadata", "Warkit", "Version") or api(nil, "GetAddOnMetadata", "Warkit", "Version")
-  local credit = label(window, "GameFontHighlightSmall")
-  credit:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -PAD, 10)
+  local credit = label(window, "small")
+  credit:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -16, 10)
   tint(credit, DIM)
   credit:SetText((version and ("Warkit " .. tostring(version) .. DOT) or "")
     .. "game build " .. (type(data) == "table" and data.build and tostring(data.build) or "?"))
