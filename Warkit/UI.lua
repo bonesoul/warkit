@@ -1506,7 +1506,28 @@ end
 -- the slot's other rewards on the right.
 
 local BOARD_WIDTH = PANE_WIDTH
-local BOARD_HEIGHTS = { header = 30, item = 52, plain = 24 }
+local BOARD_HEIGHTS = { header = 30, item = 62, plain = 24 }
+local BOARD_BAR_HEIGHT = 14
+
+-- Shows an entry's progress on the full bar of its row in the list: the bar's
+-- fill, its colour and a caption on it.
+local function showBoardBar(bar, entry)
+  local text, _, _, _, share, colour = statusOf(entry)
+  if not entry or not colour then
+    bar:Hide()
+    return
+  end
+  bar:SetStatusBarColor(colour[1], colour[2], colour[3])
+  bar:SetValue(share)
+  if string.find(text, "%%$") then
+    bar.text:SetText(text .. " of the price")
+  elseif text == "Quest" then
+    bar.text:SetText("Quest reward")
+  else
+    bar.text:SetText(text)
+  end
+  bar:Show()
+end
 
 local function buildAllPage(page)
   local out = {}
@@ -1527,7 +1548,10 @@ local function buildAllPage(page)
     row = CreateFrame("Button", nil, content)
     row:SetWidth(BOARD_WIDTH)
     row.band = stripe(row)
-    row.bar = rowBar(row, 48, BOARD_WIDTH - 60, 6, 5)
+    row.bar = statusBar(row, BOARD_WIDTH - 60, BOARD_BAR_HEIGHT, BAR_COLOURS.mid)
+    row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 5)
+    fontSize(row.bar.text, 11)
+    row.bar:Hide()
     row.pick = row:CreateTexture(nil, "BORDER")
     row.pick:SetAllPoints(row)
     fill(row.pick, 1, 0.82, 0, 0.16)
@@ -1606,7 +1630,7 @@ local function buildAllPage(page)
       row.left:ClearAllPoints()
       row.sub:ClearAllPoints()
       row.pick:Hide()
-      showBar(row.bar, line.entry)
+      showBoardBar(row.bar, line.entry)
       if kind == "header" then
         band = 0
         row.band:Hide()
@@ -1626,7 +1650,7 @@ local function buildAllPage(page)
         row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
         row.left:SetText(tostring(line.text or ""))
         row.right:SetText(line.right or "")
-        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 15)
+        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 23)
         row.sub:SetPoint("RIGHT", row, "RIGHT", -12, 0)
         row.sub:SetText(line.sub or "")
       else
