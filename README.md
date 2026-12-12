@@ -51,16 +51,16 @@ Any other script can read the file too: it is plain, flat Lua.
 ## Commands
 
 - `/warkit` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
-- `/warkit show` opens the panel:
-  - **Main panel**: honor, the four Marks of Honor, your PvP rank with its Rank Points bar, and every gear slot
-    with the status of its best PvP reward (Ready, the share of the price you hold, or Best when nothing beats
+- `/warkit show` opens the panel. The tabs on its right edge switch pages:
+  - **Gear**: honor, the four Marks of Honor, your PvP rank with its Rank Points bar, and every gear slot with
+    the status of its best PvP reward (Ready, Quest, the share of the price you hold, or Best when nothing beats
     what you wear). Click a slot to see its reward on the card.
-  - **Next Upgrade card**: the reward to go for first, with its price, what you still need and where it comes
-    from, plus the closest upgrade of every other slot.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
-    equipped. Hover a row for the item tooltip.
+    equipped, each with its price and what you still need. Click a reward to see it on the card.
   - **Reputation**: your standing with the four battleground factions, and your marks.
   - **Guide**: what the statuses mean.
+  - The **Next Upgrade card** on the left shows the reward to go for first, with its price, what you still need
+    and where it comes from, plus the closest upgrade of every other slot.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
 - `/warkit dump` saves now, without waiting for the next event.

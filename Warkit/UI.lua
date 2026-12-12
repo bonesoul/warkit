@@ -503,16 +503,16 @@ local function buildLines(slots)
     end
     for _, entry in ipairs(s.entries) do
       local a = entry.a
-      local left = nameOf(entry.item) .. " |cffaaaaaa" .. entry.item.ilvl .. " (+" .. entry.delta .. ")|r  " .. tostring(a.cost)
-      local right
+      local left = nameOf(entry.item) .. "  |cffaaaaaa" .. entry.item.ilvl .. " (+" .. entry.delta .. ")|r"
+      local status, r, g, b = statusOf(entry)
+      local right = string.format("|cff%02x%02x%02x%s|r", math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), status)
+      local sub = "|cffbbbbbb" .. tostring(a.cost) .. "|r"
       if a.need then
-        right = "|cffff6060need " .. a.need .. (a.unknown and ", standing not known" or "") .. "|r"
+        sub = sub .. "  |cffff6060need " .. a.need .. (a.unknown and ", standing not known" or "") .. "|r"
       elseif a.unknown then
-        right = "|cffffd100can afford; standing not known|r"
-      else
-        right = "|cff40ff40ready|r"
+        sub = sub .. "  |cffffd100standing not known|r"
       end
-      lines[#lines + 1] = { id = entry.id, text = left, right = right }
+      lines[#lines + 1] = { id = entry.id, text = left, right = right, sub = sub }
     end
     if s.more > 0 then
       lines[#lines + 1] = { text = "|cff808080... and " .. s.more .. " lower ones|r" }
@@ -617,22 +617,6 @@ local function atlasPiece(parent, name, layer, cutLeft, cutRight, cutTop, cutBot
   return texture, width * (1 - cutLeft - cutRight), height * (1 - cutTop - cutBottom)
 end
 
--- The game's wooden window frame around a window, when the client has it.
-local function woodenFrame(frame)
-  local util = _G.NineSliceUtil
-  if type(util) ~= "table" or type(util.ApplyLayoutByName) ~= "function" or type(util.GetLayout) ~= "function" then return false end
-  local okLayout, layout = pcall(util.GetLayout, "WoodenNeutralFrameTemplate")
-  if not okLayout or not layout then return false end
-  local border = CreateFrame("Frame", nil, frame)
-  border:SetAllPoints(frame)
-  border:SetFrameLevel(frame:GetFrameLevel() + 1)
-  if not pcall(util.ApplyLayoutByName, border, "WoodenNeutralFrameTemplate") then
-    border:Hide()
-    return false
-  end
-  return true
-end
-
 local function section(parent, width, height)
   local frame = CreateFrame("Frame", nil, parent)
   frame:SetSize(width, height)
@@ -676,10 +660,135 @@ local function itemIcon(id)
   return api("C_Item", "GetItemIconByID", id) or api(nil, "GetItemIcon", id) or QUESTION_ICON
 end
 
+local function hasAtlas(name)
+  return type(api("C_Texture", "GetAtlasInfo", name)) == "table"
+end
+
+-- A section title bar: the character sheet's bronze bar, stretched between
+-- its two caps, or a plain plate when the client does not have it.
+-- .text is the title, .note a small remark on the right.
+local HEADER_HEIGHT = 22
+local function headerBar(parent, width, text)
+  local frame = CreateFrame("Frame", nil, parent)
+  frame:SetSize(width, HEADER_HEIGHT)
+  local left, leftWidth, leftHeight = atlasPiece(frame, "UI-Character-Info-Title", "BACKGROUND", 0, 0.78)
+  local right = atlasPiece(frame, "UI-Character-Info-Title", "BACKGROUND", 0.78, 0)
+  local middle = atlasPiece(frame, "UI-Character-Info-Title", "BACKGROUND", 0.3, 0.3)
+  if left and right and middle then
+    local cap = HEADER_HEIGHT * leftWidth / leftHeight
+    left:SetSize(cap, HEADER_HEIGHT)
+    left:SetPoint("LEFT", frame, "LEFT", 0, 0)
+    right:SetSize(cap, HEADER_HEIGHT)
+    right:SetPoint("RIGHT", frame, "RIGHT", 0, 0)
+    middle:SetPoint("TOPLEFT", left, "TOPRIGHT", 0, 0)
+    middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", 0, 0)
+  else
+    if left then left:Hide() end
+    if right then right:Hide() end
+    if middle then middle:Hide() end
+    box(frame, 0.22, 0.16, 0.09, 0.95, { 0.4, 0.31, 0.12, 1 })
+  end
+  frame.text = label(frame, "GameFontHighlight", text)
+  frame.text:SetPoint("CENTER", frame, "CENTER", 0, 0)
+  frame.note = label(frame, "GameFontDisableSmall")
+  frame.note:SetPoint("RIGHT", frame, "RIGHT", -12, 0)
+  return frame
+end
+
+-- The faint band behind every other row of a list. Returns the texture.
+local function stripe(row)
+  local band = atlasTexture(row, "UI-Character-Info-Line-Bounce", "BACKGROUND")
+  if band then
+    band:SetAllPoints(row)
+    band:SetAlpha(0.5)
+  else
+    band = row:CreateTexture(nil, "BACKGROUND")
+    band:SetAllPoints(row)
+    fill(band, 1, 1, 1, 0.045)
+  end
+  return band
+end
+
+-- A row with a yellow label on the left and a white value on the right.
+local STAT_ROW_HEIGHT = 20
+local function statRow(parent, width, index, text)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(width, STAT_ROW_HEIGHT)
+  if index % 2 == 1 then stripe(row) end
+  row.label = label(row, "GameFontNormal", text)
+  row.label:SetPoint("LEFT", row, "LEFT", 8, 0)
+  row.value = label(row, "GameFontHighlight")
+  row.value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+  row.value:SetJustifyH("RIGHT")
+  row.value:SetPoint("LEFT", row.label, "RIGHT", 8, 0)
+  if row.value.SetWordWrap then row.value:SetWordWrap(false) end
+  return row
+end
+
+-- A tile: a small title, a big number and a remark under it.
+local function tile(parent, width, height, title)
+  local frame = CreateFrame("Button", nil, parent)
+  frame:SetSize(width, height)
+  box(frame, 0.05, 0.045, 0.04, 0.85, { 0.4, 0.31, 0.12, 1 })
+  frame.title = label(frame, "GameFontNormalSmall", title)
+  frame.title:SetPoint("TOP", frame, "TOP", 0, -5)
+  frame.count = label(frame, "GameFontHighlightLarge", "0")
+  frame.count:SetPoint("TOP", frame.title, "BOTTOM", 0, -2)
+  frame.remark = label(frame, "GameFontDisableSmall")
+  frame.remark:SetPoint("BOTTOM", frame, "BOTTOM", 0, 4)
+  return frame
+end
+
+-- A tab on the window's right edge: the game's own side tab when the client
+-- has it, else a plain icon button. tab:SetChecked(on) marks the open one.
+local function sideTab(parent, icon, title, onClick)
+  local tab
+  local made, native = pcall(CreateFrame, "Frame", nil, parent, "LargeSideTabButtonTemplate")
+  if made and type(native) == "table" and type(native.Icon) == "table"
+    and type(native.SetChecked) == "function" and type(native.SetCustomOnMouseUpHandler) == "function" then
+    tab = native
+    tab.tooltipText = title
+    tab:SetCustomOnMouseUpHandler(function(_, button, upInside)
+      if button == "LeftButton" and upInside then pcall(onClick) end
+    end)
+  else
+    if made and type(native) == "table" and type(native.Hide) == "function" then pcall(native.Hide, native) end
+    tab = CreateFrame("Button", nil, parent)
+    tab:SetSize(40, 40)
+    local _, edges = box(tab, 0.1, 0.08, 0.06, 0.95, GOLD, 2)
+    tab.Icon = tab:CreateTexture(nil, "ARTWORK")
+    tab.Icon:SetPoint("TOPLEFT", tab, "TOPLEFT", 4, -4)
+    tab.Icon:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -4, 4)
+    local glow = tab:CreateTexture(nil, "HIGHLIGHT")
+    glow:SetAllPoints(tab.Icon)
+    fill(glow, 1, 1, 1, 0.12)
+    tab:SetScript("OnClick", function() pcall(onClick) end)
+    tab:SetScript("OnEnter", function(self)
+      if not GameTooltip then return end
+      pcall(function()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(title)
+        GameTooltip:Show()
+      end)
+    end)
+    tab:SetScript("OnLeave", hideTip)
+    tab.SetChecked = function(self, on)
+      self.Icon:SetAlpha(on and 1 or 0.55)
+      for _, edge in ipairs(edges) do
+        if on then fill(edge, 1, 0.82, 0.2, 1) else fill(edge, GOLD[1], GOLD[2], GOLD[3], 1) end
+      end
+    end
+  end
+  pcall(tab.Icon.SetTexture, tab.Icon, icon)
+  return tab
+end
+
 local function statusBar(parent, width, height, colour)
   local bar = CreateFrame("StatusBar", nil, parent)
   bar:SetSize(width, height)
   bar:SetStatusBarTexture(BAR_TEXTURE)
+  -- The game's own bar fill, when the client has it.
+  if hasAtlas("UI-HUD-CoolDownManager-Bar") then pcall(bar.SetStatusBarTexture, bar, "UI-HUD-CoolDownManager-Bar") end
   bar:SetStatusBarColor(colour[1], colour[2], colour[3])
   bar:SetMinMaxValues(0, 1)
   bar:SetValue(0)
@@ -722,42 +831,24 @@ local function makeMovable(frame)
   frame:SetClampedToScreen(true)
 end
 
--- A framed window with a gold title and a close button; Escape closes it.
-local function subWindow(name, width, height, title)
-  local frame = CreateFrame("Frame", name, UIParent)
-  frame:SetSize(width, height)
-  frame:SetPoint("CENTER")
-  frame:SetFrameStrata("DIALOG")
-  makeMovable(frame)
-  local _, edges = box(frame, 0.13, 0.1, 0.07, 0.97, GOLD, 2)
-  if woodenFrame(frame) then
-    for _, edge in ipairs(edges) do edge:Hide() end
-  end
-  frame.title = label(frame, "GameFontNormalLarge", title)
-  titleFont(frame.title, 20)
-  frame.title:SetTextColor(1, 0.82, 0)
-  frame.title:SetPoint("TOP", frame, "TOP", 0, -12)
-  local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-  close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
-  close:SetFrameLevel(frame:GetFrameLevel() + 3)
-  if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, name) end
-  frame:Hide()
-  return frame
-end
-
 ------------------------------------------------------------------------------
 -- The windows
 ------------------------------------------------------------------------------
 
 local MAIN_WIDTH, MAIN_HEIGHT = 440, 620
+local PAGE_WIDTH, PAGE_TOP = MAIN_WIDTH - 24, 196
+local PAGE_HEIGHT = MAIN_HEIGHT - PAGE_TOP - 36
 local CARD_WIDTH = 300
 local SLOT_ROW_HEIGHT = 22
 local LIST_ROWS = 7
 
-local window, card, board, repWindow, guideWindow
+local window, card
 local ui = {}            -- widgets of the main panel and the card
+local pages = {}         -- the main panel's pages, by tab key
+local tabs = {}          -- the side tabs, by tab key
+local currentTab = "gear"
 local boardRows = {}
-local boardContent, boardSummary
+local boardContent
 local repRows = {}
 local selectedID          -- item shown on the card; nil follows the best one
 local lastSlots, lastNext, lastState
@@ -766,16 +857,6 @@ local function lookOf(state)
   return state and state.side and SIDE_LOOK[state.side] or NEUTRAL_LOOK
 end
 
-local function summaryLine(state)
-  local parts = { "Honor " .. number(state.honor or 0) }
-  parts[#parts + 1] = "Rank " .. (state.rank and tostring(state.rank) or "?")
-  for _, key in ipairs(MARK_ORDER) do
-    parts[#parts + 1] = key .. " " .. (state.marks[key] or 0)
-  end
-  return table.concat(parts, "   ")
-end
-
--- Rank Points toward the next rank: earned, needed (nil when unknown).
 local function rankPoints()
   local info = api("C_MajorFactions", "GetMajorFactionProgressionInfo", PVP_RANK_FACTION_ID)
   if type(info) ~= "table" or not tonumber(info.renownLevelThreshold) then
@@ -1023,17 +1104,19 @@ local function buildCard()
   ui.cardSource:SetPoint("TOP", ui.cardNeed, "BOTTOM", 0, -6)
 
   -- Closest upgrades, anchored to the bottom.
-  local list = section(card, CARD_WIDTH - 32, 26 + LIST_ROWS * SLOT_ROW_HEIGHT + 6)
+  local list = CreateFrame("Frame", nil, card)
+  list:SetSize(CARD_WIDTH - 32, 26 + LIST_ROWS * SLOT_ROW_HEIGHT + 6)
   list:SetPoint("BOTTOM", card, "BOTTOM", 0, 44)
-  local listTitle = label(list, "GameFontNormalSmall", "Closest upgrades")
-  listTitle:SetPoint("TOP", list, "TOP", 0, -8)
+  local listTitle = headerBar(list, CARD_WIDTH - 32, "Closest Upgrades")
+  listTitle:SetPoint("TOP", list, "TOP", 0, 0)
   ui.listEmpty = label(list, "GameFontDisableSmall", "nothing better from PvP")
   ui.listEmpty:SetPoint("CENTER", list, "CENTER", 0, -8)
   ui.listRows = {}
   for index = 1, LIST_ROWS do
     local row = CreateFrame("Button", nil, list)
-    row:SetSize(CARD_WIDTH - 44, SLOT_ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -26 - (index - 1) * SLOT_ROW_HEIGHT)
+    row:SetSize(CARD_WIDTH - 32, SLOT_ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -26 - (index - 1) * SLOT_ROW_HEIGHT)
+    if index % 2 == 1 then stripe(row) end
     local glow = row:CreateTexture(nil, "HIGHLIGHT")
     glow:SetAllPoints(row)
     fill(glow, 1, 0.82, 0.3, 0.1)
@@ -1064,76 +1147,117 @@ local function buildCard()
   ui.cardHonor:SetPoint("BOTTOM", card, "BOTTOM", 0, 16)
 end
 
--- The full gear board -------------------------------------------------------
+-- All Gear page ---------------------------------------------------------------
+
+local BOARD_WIDTH = PAGE_WIDTH - 30
+local BOARD_HEIGHTS = { header = 24, item = 32, plain = 18 }
 
 local function boardRowAt(index)
   local row = boardRows[index]
   if row then return row end
   row = CreateFrame("Button", nil, boardContent)
-  row:SetHeight(ROW_HEIGHT)
-  row:SetPoint("TOPLEFT", boardContent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
-  row:SetPoint("RIGHT", boardContent, "RIGHT", 0, 0)
-  row.left = label(row, "GameFontHighlightSmall")
-  row.left:SetPoint("LEFT", row, "LEFT", 4, 0)
-  row.left:SetJustifyH("LEFT")
-  row.right = label(row, "GameFontHighlightSmall")
-  row.right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+  row:SetWidth(BOARD_WIDTH)
+  row.band = stripe(row)
+  local glow = row:CreateTexture(nil, "HIGHLIGHT")
+  glow:SetAllPoints(row)
+  fill(glow, 1, 0.82, 0.3, 0.1)
+  row.icon = row:CreateTexture(nil, "ARTWORK")
+  row.icon:SetSize(24, 24)
+  row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+  row.right = label(row, "GameFontHighlight")
+  row.right:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -3)
   row.right:SetJustifyH("RIGHT")
-  row.left:SetPoint("RIGHT", row.right, "LEFT", -8, 0)
+  row.left = label(row, "GameFontNormal")
+  row.left:SetJustifyH("LEFT")
   if row.left.SetWordWrap then row.left:SetWordWrap(false) end
+  row.sub = label(row, "GameFontHighlightSmall")
+  row.sub:SetJustifyH("LEFT")
+  if row.sub.SetWordWrap then row.sub:SetWordWrap(false) end
   row:SetScript("OnEnter", showItemTip)
   row:SetScript("OnLeave", hideTip)
+  row:SetScript("OnClick", function(self)
+    if not self.itemID then return end
+    selectedID = self.itemID
+    if settings().cardHidden then
+      settings().cardHidden = false
+      if card then card:Show() end
+    end
+    if lastState and lastNext then pcall(refreshCard, lastState, lastNext) end
+  end)
   boardRows[index] = row
   return row
 end
 
 local function refreshBoard(state, slots)
-  if not board or not board:IsShown() then return end
-  boardSummary:SetText(summaryLine(state))
+  local page = pages.all
+  if not page or not page:IsShown() then return end
   local built, lines = pcall(buildLines, slots)
   if not built or type(lines) ~= "table" then lines = { { header = "Could not build the list: " .. tostring(lines) } } end
+  local y, band = 0, 0
   for index, line in ipairs(lines) do
     local row = boardRowAt(index)
+    local kind = line.header and "header" or line.id and "item" or "plain"
+    local height = BOARD_HEIGHTS[kind]
     row.itemID = line.id
-    if line.header then
+    row:SetHeight(height)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", boardContent, "TOPLEFT", 0, -y)
+    y = y + height
+    row.left:ClearAllPoints()
+    row.sub:ClearAllPoints()
+    if kind == "header" then
+      band = 0
+      row.band:Hide()
+      row.icon:Hide()
+      row.left:SetPoint("LEFT", row, "LEFT", 4, -2)
+      row.left:SetPoint("RIGHT", row, "RIGHT", -4, -2)
       row.left:SetText("|cffffd100" .. line.header .. "|r")
       row.right:SetText("")
-    else
-      row.left:SetText("    " .. tostring(line.text or ""))
+      row.sub:SetText("")
+    elseif kind == "item" then
+      band = band + 1
+      if band % 2 == 1 then row.band:Show() else row.band:Hide() end
+      row.icon:SetTexture(itemIcon(line.id))
+      row.icon:Show()
+      row.left:SetPoint("TOPLEFT", row, "TOPLEFT", 34, -3)
+      row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+      row.left:SetText(tostring(line.text or ""))
       row.right:SetText(line.right or "")
+      row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 34, 3)
+      row.sub:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+      row.sub:SetText(line.sub or "")
+    else
+      row.band:Hide()
+      row.icon:Hide()
+      row.left:SetPoint("LEFT", row, "LEFT", 34, 0)
+      row.left:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+      row.left:SetText(tostring(line.text or ""))
+      row.right:SetText("")
+      row.sub:SetText("")
     end
     row:Show()
   end
   for index = #lines + 1, #boardRows do boardRows[index]:Hide() end
-  boardContent:SetHeight(math.max(1, #lines * ROW_HEIGHT))
+  boardContent:SetHeight(math.max(1, y))
 end
 
-local function buildBoard()
-  board = subWindow("WarkitBoard", 900, 560, "All Gear")
-  boardSummary = label(board, "GameFontHighlight")
-  boardSummary:SetPoint("TOP", board.title, "BOTTOM", 0, -6)
-
-  local credit = label(board, "GameFontDisableSmall")
-  credit:SetPoint("BOTTOMLEFT", board, "BOTTOMLEFT", 14, 10)
-  local data = WarkitData
-  credit:SetText("Reward data: AllTheThings and the game client tables"
-    .. (type(data) == "table" and data.build and (", build " .. tostring(data.build)) or "")
-    .. ". Prices can change; the vendor is the final word.")
-
-  local holder = section(board, 876, 470)
-  holder:SetPoint("TOP", board, "TOP", 0, -58)
-  local scroll = CreateFrame("ScrollFrame", "WarkitScroll", holder, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", holder, "TOPLEFT", 6, -6)
-  scroll:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -28, 6)
+local function buildBoard(page)
+  local title = headerBar(page, PAGE_WIDTH, "All Gear")
+  title:SetPoint("TOP", page, "TOP", 0, 0)
+  title.note:SetText("click a reward to see it")
+  local scroll = CreateFrame("ScrollFrame", "WarkitScroll", page, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(HEADER_HEIGHT + 4))
+  scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -26, 0)
   boardContent = CreateFrame("Frame", nil, scroll)
-  boardContent:SetSize(836, 1)
+  boardContent:SetSize(BOARD_WIDTH, 1)
   scroll:SetScrollChild(boardContent)
 end
 
--- Reputation ----------------------------------------------------------------
+-- Reputation page -------------------------------------------------------------
 
 local function refreshRep(state)
-  if not repWindow or not repWindow:IsShown() then return end
+  local page = pages.rep
+  if not page or not page:IsShown() then return end
   local look = lookOf(state)
   local factions = BG_FACTIONS[state.side or ""] or {}
   for index, key in ipairs(MARK_ORDER) do
@@ -1142,7 +1266,7 @@ local function refreshRep(state)
     local name, standing, now, span
     if faction then name, standing, now, span = readRep(faction) end
     row.title:SetText((BG_NAMES[key] or key) .. (name and ("  |cffaaaaaa" .. name .. "|r") or ""))
-    row.marks:SetText("Marks: |cffffffff" .. (state.marks[key] or 0) .. "|r")
+    row.marks:SetText("Marks  |cffffffff" .. (state.marks[key] or 0) .. "|r")
     row.bar:SetStatusBarColor(look.bar[1], look.bar[2], look.bar[3])
     if standing then
       local value = span and span > 0 and math.max(0, math.min(1, now / span)) or 1
@@ -1157,78 +1281,76 @@ local function refreshRep(state)
   end
 end
 
-local function buildRep()
-  repWindow = subWindow("WarkitReputation", 440, 300, "Battleground Reputation")
+local function buildRep(page)
+  local title = headerBar(page, PAGE_WIDTH, "Battleground Reputation")
+  title:SetPoint("TOP", page, "TOP", 0, 0)
   for index = 1, #MARK_ORDER do
-    local row = CreateFrame("Frame", nil, repWindow)
-    row:SetSize(400, 50)
-    row:SetPoint("TOP", repWindow, "TOP", 0, -48 - (index - 1) * 58)
+    local row = CreateFrame("Frame", nil, page)
+    row:SetSize(PAGE_WIDTH, 56)
+    row:SetPoint("TOP", page, "TOP", 0, -(HEADER_HEIGHT + 6) - (index - 1) * 60)
+    if index % 2 == 1 then stripe(row) end
     row.title = label(row, "GameFontNormal")
-    row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -7)
     row.marks = label(row, "GameFontNormalSmall")
-    row.marks:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -2)
-    row.bar = statusBar(row, 400, 18, { 0.7, 0.55, 0.15 })
-    row.bar:SetPoint("BOTTOM", row, "BOTTOM", 0, 6)
+    row.marks:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -8)
+    row.bar = statusBar(row, PAGE_WIDTH - 16, 18, { 0.7, 0.55, 0.15 })
+    row.bar:SetPoint("BOTTOM", row, "BOTTOM", 0, 8)
     repRows[index] = row
   end
 end
 
--- Guide ---------------------------------------------------------------------
+-- Guide page ------------------------------------------------------------------
 
 local GUIDE_TEXT = table.concat({
-  "|cffffd100The panel|r",
-  "  Gear Slots lists every slot with the best PvP reward for it.",
-  "  |cff40ff40Ready|r: you can buy it now.  |cff66c7ffQuest|r: a quest reward.",
-  "  |cffff7358A percentage|r: how much of the price you hold.",
-  "  |cffffd100Check|r: you can afford it, but the required standing is not known.",
-  "  |cff808080Best|r: nothing from PvP beats what you wear.",
-  "  Click a slot to see its reward on the card.",
+  "|cffffd100Gear Slots|r",
+  "Every slot with the best PvP reward for it. Click a slot to see its reward on the card.",
+  "  |cff40ff40Ready|r  you can buy it now",
+  "  |cff66c7ffQuest|r  a quest reward",
+  "  |cffff7358A percentage|r  how much of the price you hold",
+  "  |cffffd100Check|r  affordable, but the required standing is not known",
+  "  |cff808080Best|r  nothing from PvP beats what you wear",
   "",
   "|cffffd100The card|r",
-  "  Next Upgrade is the reward to go for first: what is ready, then what is closest.",
-  "  Closest upgrades lists one reward per slot. Click one to look at it.",
+  "Next Upgrade is the reward to go for first: what is ready, then what is closest. Closest Upgrades lists one reward per slot.",
   "",
   "|cffffd100Where rewards come from|r",
-  "  Honor vendors: rare Premier pieces for honor and marks; epic pieces need",
-  "  the rare piece plus an Emboldened Seal, and a PvP rank.",
-  "  Battleground vendors: need reputation standing and gold.",
-  "  Battleground quests: rewards for finishing the quest.",
+  "Honor vendors: rare Premier pieces for honor and marks. Epic pieces need the rare piece, an Emboldened Seal and a PvP rank.",
+  "Battleground vendors: reputation standing and gold.",
+  "Battleground quests: finish the quest.",
   "",
   "|cffffd100Commands|r",
-  "  /warkit show - this panel        /warkit - a summary in chat",
-  "  /warkit minimap - minimap button     /warkit dump - save your data now",
+  "  /warkit show  this panel",
+  "  /warkit  a summary in chat",
+  "  /warkit minimap  the minimap button",
+  "  /warkit dump  save your data now",
   "",
   "|cffaaaaaaPrices can change; the vendor is the final word.|r",
 }, "\n")
 
-local function buildGuide()
-  guideWindow = subWindow("WarkitGuide", 520, 400, "Getting Started")
-  local text = label(guideWindow, "GameFontHighlight", GUIDE_TEXT)
-  text:SetPoint("TOPLEFT", guideWindow, "TOPLEFT", 20, -48)
-  text:SetWidth(480)
+local function buildGuide(page)
+  local title = headerBar(page, PAGE_WIDTH, "Guide")
+  title:SetPoint("TOP", page, "TOP", 0, 0)
+  local text = label(page, "GameFontHighlightSmall", GUIDE_TEXT)
+  text:SetPoint("TOPLEFT", page, "TOPLEFT", 8, -(HEADER_HEIGHT + 8))
+  text:SetWidth(PAGE_WIDTH - 16)
   text:SetJustifyH("LEFT")
-  if text.SetSpacing then text:SetSpacing(3) end
+  if text.SetSpacing then text:SetSpacing(2) end
 end
 
 -- The main panel --------------------------------------------------------------
 
 local refresh
 
-local function openBoard()
-  if not board then buildBoard() end
-  if board:IsShown() then board:Hide() else board:Show() end
-  pcall(refresh)
-end
+local TAB_TITLES = { gear = "Gear", all = "All Gear", rep = "Reputation", guide = "Guide" }
 
-local function openRep()
-  if not repWindow then buildRep() end
-  if repWindow:IsShown() then repWindow:Hide() else repWindow:Show() end
+local function selectTab(key)
+  if not pages[key] then key = "gear" end
+  currentTab = key
+  for name, page in pairs(pages) do
+    if name == key then page:Show() else page:Hide() end
+  end
+  for name, tab in pairs(tabs) do pcall(tab.SetChecked, tab, name == key) end
   pcall(refresh)
-end
-
-local function openGuide()
-  if not guideWindow then buildGuide() end
-  if guideWindow:IsShown() then guideWindow:Hide() else guideWindow:Show() end
 end
 
 local function toggleCard()
@@ -1258,11 +1380,11 @@ refresh = function()
   fill(ui.strip, look.bar[1], look.bar[2], look.bar[3], 1)
   ui.crest:SetTexture(look.icon)
   ui.title:SetTextColor(look.text[1], look.text[2], look.text[3])
-  ui.slotsTitle:SetTextColor(look.text[1], look.text[2], look.text[3])
   ui.cry:SetText(look.cry)
 
   -- Honor and marks.
   ui.chips[1].count:SetText(number(state.honor or 0))
+  ui.chips[1].remark:SetText("of " .. number(state.honorMax or 0))
   for index, key in ipairs(MARK_ORDER) do
     ui.chips[index + 1].count:SetText(tostring(state.marks[key] or 0))
   end
@@ -1297,54 +1419,30 @@ refresh = function()
     row.status:SetText(text)
     row.status:SetTextColor(r, g, b)
     row.name:SetText(slot.label)
-    if entry then row.name:SetTextColor(r, g, b) else row.name:SetTextColor(0.6, 0.6, 0.6) end
+    if entry then row.name:SetTextColor(1, 0.82, 0) else row.name:SetTextColor(0.6, 0.6, 0.6) end
     if entry and entry.order == 1 then ready = ready + 1 end
     if entry and entry.order == 2 then quests = quests + 1 end
   end
 
-  -- The line under the slots.
+  -- Progress.
+  local stats = ui.stats
+  stats.honor.value:SetText(number(state.honor or 0) .. " / " .. number(state.honorMax or 0))
+  stats.rank.value:SetText(earned and needed and needed > 0 and (number(earned) .. " / " .. number(needed)) or "-")
+  stats.ready.value:SetText("|cff40ff40" .. ready .. "|r"
+    .. (quests > 0 and ("   |cff66c7ff+" .. quests .. " from quests|r") or ""))
   if not slots then
-    ui.note:SetText("|cffff6060Reward data is missing (Data.lua did not load).|r")
+    stats.closest.value:SetText("|cffff6060reward data is missing|r")
   elseif #nextList == 0 then
-    ui.note:SetText("Nothing from PvP beats what you wear.")
-  elseif ready > 0 then
-    ui.note:SetText("|cff40ff40" .. ready .. (ready == 1 and " upgrade is" or " upgrades are") .. " ready to buy.|r"
-      .. (quests > 0 and ("  |cff66c7ff" .. quests .. " from quests.|r") or ""))
-  elseif quests > 0 then
-    ui.note:SetText("|cff66c7ff" .. quests .. (quests == 1 and " upgrade comes" or " upgrades come") .. " from quests.|r")
+    stats.closest.value:SetText("|cff808080nothing beats what you wear|r")
   else
     local first = nextList[1]
     local text = statusOf(first)
-    ui.note:SetText("Closest: " .. nameOf(first.item) .. "  " .. text)
+    stats.closest.value:SetText(nameOf(first.item) .. "  " .. text)
   end
 
   pcall(refreshCard, state, nextList)
   pcall(refreshBoard, state, slots)
   pcall(refreshRep, state)
-end
-
--- Escape hides every window at once. When that happens while a sub-window is
--- open, only the sub-window should go: the panel comes back.
-local closing = false
-local function subWindowShown()
-  return (board and board:IsShown()) or (repWindow and repWindow:IsShown()) or (guideWindow and guideWindow:IsShown()) or false
-end
-local function onPanelHide()
-  local meant = closing
-  closing = false
-  if meant then
-    if board then board:Hide() end
-    if repWindow then repWindow:Hide() end
-    if guideWindow then guideWindow:Hide() end
-    return
-  end
-  if not subWindowShown() then return end
-  local timer = _G.C_Timer
-  if type(timer) == "table" and type(timer.After) == "function" then
-    timer.After(0, function()
-      if window and not window:IsShown() then window:Show() end
-    end)
-  end
 end
 
 local pending = false
@@ -1406,10 +1504,6 @@ local function build()
   local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", window, "TOPRIGHT", -2, -4)
   close:SetFrameLevel(window:GetFrameLevel() + 8)
-  close:SetScript("OnClick", function()
-    closing = true
-    window:Hide()
-  end)
 
   ui.title = label(window, "GameFontNormalLarge", "Warkit")
   titleFont(ui.title, 28)
@@ -1420,36 +1514,29 @@ local function build()
   ui.cry = label(window, "GameFontDisableSmall")
   ui.cry:SetPoint("TOP", ui.title, "BOTTOM", 0, -2)
 
-  -- Honor and the four marks.
+  -- Honor and the four marks, as tiles.
   local honorInfo = api("C_CurrencyInfo", "GetCurrencyInfo", HONOR_CURRENCY_ID)
   local data = WarkitData
   local markIDs = type(data) == "table" and type(data.marks) == "table" and data.marks or {}
-  local chipWidth = (MAIN_WIDTH - 24) / 5
+  local tileWidth = (PAGE_WIDTH - 4 * 4) / 5
   ui.chips = {}
   for index = 1, 5 do
-    local chip = CreateFrame("Button", nil, window)
-    chip:SetSize(chipWidth - 4, 24)
-    chip:SetPoint("TOPLEFT", window, "TOPLEFT", 12 + (index - 1) * chipWidth + 2, -102)
-    box(chip, 0.05, 0.045, 0.04, 0.85, { 0.4, 0.31, 0.12, 1 })
-    chip.icon = chip:CreateTexture(nil, "ARTWORK")
-    chip.icon:SetSize(18, 18)
-    chip.icon:SetPoint("LEFT", chip, "LEFT", 4, 0)
-    chip.count = label(chip, "GameFontHighlight", "0")
-    chip.count:SetPoint("RIGHT", chip, "RIGHT", -6, 0)
+    local key = MARK_ORDER[index - 1]
+    local chip = tile(window, tileWidth, 50, index == 1 and "Honor" or key)
+    chip:SetPoint("TOPLEFT", window, "TOPLEFT", 12 + (index - 1) * (tileWidth + 4), -98)
     if index == 1 then
-      chip.icon:SetTexture(type(honorInfo) == "table" and honorInfo.iconFileID or "Interface\\Icons\\Achievement_PVP_O_01")
       chip.tip = "Honor Points"
+      chip.tipIcon = type(honorInfo) == "table" and honorInfo.iconFileID or nil
     else
-      local key = MARK_ORDER[index - 1]
-      local id = markIDs[key]
-      chip.icon:SetTexture(id and itemIcon(id) or QUESTION_ICON)
       chip.tip = (BG_NAMES[key] or key) .. " Mark of Honor"
+      chip.itemID = markIDs[key]
+      chip.remark:SetText("marks")
     end
     chip:SetScript("OnEnter", function(self)
       if not GameTooltip then return end
       pcall(function()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(self.tip)
+        if self.itemID then GameTooltip:SetHyperlink("item:" .. self.itemID) else GameTooltip:AddLine(self.tip) end
         GameTooltip:Show()
       end)
     end)
@@ -1459,34 +1546,48 @@ local function build()
 
   -- Rank.
   ui.rankLabel = label(window, "GameFontNormalSmall", "PvP Rank")
-  ui.rankLabel:SetPoint("TOP", window, "TOP", 0, -134)
-  ui.rankBar = statusBar(window, MAIN_WIDTH - 60, 18, { 0.7, 0.55, 0.15 })
+  ui.rankLabel:SetPoint("TOP", window, "TOP", 0, -154)
+  ui.rankBar = statusBar(window, PAGE_WIDTH, 16, { 0.7, 0.55, 0.15 })
   ui.rankBar:SetPoint("TOP", ui.rankLabel, "BOTTOM", 0, -4)
 
-  -- Gear slots, two columns.
+  -- The pages, one per side tab.
+  for _, key in ipairs({ "gear", "all", "rep", "guide" }) do
+    local page = CreateFrame("Frame", nil, window)
+    page:SetSize(PAGE_WIDTH, PAGE_HEIGHT)
+    page:SetPoint("TOP", window, "TOP", 0, -PAGE_TOP)
+    page:Hide()
+    pages[key] = page
+  end
+  buildBoard(pages.all)
+  buildRep(pages.rep)
+  buildGuide(pages.guide)
+
+  -- Gear page: the slots in two columns.
+  local gear = pages.gear
+  local slotsTitle = headerBar(gear, PAGE_WIDTH, "Gear Slots")
+  slotsTitle:SetPoint("TOP", gear, "TOP", 0, 0)
+  slotsTitle.note:SetText("best PvP reward")
   local perColumn = math.ceil(#SLOTS / 2)
-  local slotsBox = section(window, MAIN_WIDTH - 24, 30 + perColumn * SLOT_ROW_HEIGHT + 6)
-  slotsBox:SetPoint("TOP", window, "TOP", 0, -178)
-  ui.slotsTitle = label(slotsBox, "GameFontNormal", "GEAR SLOTS")
-  ui.slotsTitle:SetPoint("TOP", slotsBox, "TOP", 0, -8)
-  local columnWidth = (MAIN_WIDTH - 24 - 12) / 2
+  local columnWidth = (PAGE_WIDTH - 6) / 2
+  local slotsTop = HEADER_HEIGHT + 4
   ui.slotRows = {}
   for index, slot in ipairs(SLOTS) do
     local column = index > perColumn and 1 or 0
     local line = index - column * perColumn
-    local row = CreateFrame("Button", nil, slotsBox)
-    row:SetSize(columnWidth - 4, SLOT_ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", slotsBox, "TOPLEFT", 6 + column * columnWidth, -30 - (line - 1) * SLOT_ROW_HEIGHT)
+    local row = CreateFrame("Button", nil, gear)
+    row:SetSize(columnWidth, SLOT_ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", gear, "TOPLEFT", column * (columnWidth + 6), -slotsTop - (line - 1) * SLOT_ROW_HEIGHT)
+    if line % 2 == 1 then stripe(row) end
     local glow = row:CreateTexture(nil, "HIGHLIGHT")
     glow:SetAllPoints(row)
     fill(glow, 1, 0.82, 0.3, 0.1)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(18, 18)
-    row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
+    row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
     row.name = label(row, "GameFontNormal", slot.label)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-    row.status = label(row, "GameFontHighlightSmall")
-    row.status:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    row.status = label(row, "GameFontHighlight")
+    row.status:SetPoint("RIGHT", row, "RIGHT", -8, 0)
     row:SetScript("OnEnter", showItemTip)
     row:SetScript("OnLeave", hideTip)
     row:SetScript("OnClick", function(self)
@@ -1501,45 +1602,60 @@ local function build()
     ui.slotRows[index] = row
   end
 
-  -- One line of news under the slots.
-  local noteBox = section(window, MAIN_WIDTH - 60, 30)
-  noteBox:SetPoint("TOP", slotsBox, "BOTTOM", 0, -10)
-  ui.note = label(noteBox, "GameFontHighlightSmall")
-  ui.note:SetPoint("CENTER", noteBox, "CENTER", 0, 0)
-  oneLine(ui.note, MAIN_WIDTH - 76)
+  -- Gear page: progress.
+  local progressTop = slotsTop + perColumn * SLOT_ROW_HEIGHT + 8
+  local progressTitle = headerBar(gear, PAGE_WIDTH, "Progress")
+  progressTitle:SetPoint("TOP", gear, "TOP", 0, -progressTop)
+  ui.stats = {}
+  for index, spec in ipairs({ { "honor", "Honor" }, { "rank", "Rank Points" }, { "ready", "Ready to buy" }, { "closest", "Closest upgrade" } }) do
+    local row = statRow(gear, PAGE_WIDTH, index, spec[2])
+    row:SetPoint("TOP", gear, "TOP", 0, -progressTop - HEADER_HEIGHT - 4 - (index - 1) * STAT_ROW_HEIGHT)
+    ui.stats[spec[1]] = row
+  end
 
-  -- Buttons, two columns.
+  -- Gear page: buttons.
   local buttons = {
-    { "All Gear", "Interface\\Icons\\INV_Chest_Plate16", openBoard },
-    { "Reputation", "Interface\\Icons\\INV_Misc_Note_01", openRep },
     { "Next Upgrade", "Interface\\Icons\\Ability_DualWield", toggleCard },
-    { "Guide", "Interface\\Icons\\INV_Misc_Book_09", openGuide },
-    { "Minimap Button", "Interface\\Icons\\INV_Misc_Map_01", function() Warkit_ToggleMinimapButton() end },
+    { "Minimap", "Interface\\Icons\\INV_Misc_Map_01", function() Warkit_ToggleMinimapButton() end },
     { "Save Data", "Interface\\Icons\\INV_Scroll_03", saveNow },
   }
-  local rowsOfButtons = math.ceil(#buttons / 2)
-  local buttonBox = section(window, MAIN_WIDTH - 24, rowsOfButtons * 34 + 8)
-  buttonBox:SetPoint("TOP", noteBox, "BOTTOM", 0, -10)
-  local buttonWidth = (MAIN_WIDTH - 24 - 18) / 2
+  local buttonWidth = (PAGE_WIDTH - 2 * 6) / #buttons
   for index, spec in ipairs(buttons) do
-    local column = (index - 1) % 2
-    local line = math.floor((index - 1) / 2)
-    local button = menuButton(buttonBox, buttonWidth, 28, spec[1], spec[2], spec[3])
-    button:SetPoint("TOPLEFT", buttonBox, "TOPLEFT", 6 + column * (buttonWidth + 6), -6 - line * 34)
+    local button = menuButton(gear, buttonWidth, 28, spec[1], spec[2], spec[3])
+    button:SetPoint("BOTTOMLEFT", gear, "BOTTOMLEFT", (index - 1) * (buttonWidth + 6), 4)
+  end
+
+  -- Side tabs on the right edge.
+  local previous
+  for _, spec in ipairs({
+    { "gear", "Interface\\Icons\\INV_Chest_Plate16" },
+    { "all", "Interface\\Icons\\INV_Misc_Bag_10" },
+    { "rep", "Interface\\Icons\\INV_Misc_Note_01" },
+    { "guide", "Interface\\Icons\\INV_Misc_Book_09" },
+  }) do
+    local key = spec[1]
+    local tab = sideTab(window, spec[2], TAB_TITLES[key], function() selectTab(key) end)
+    tab:ClearAllPoints()
+    if previous then
+      tab:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -2)
+    else
+      tab:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, -70)
+    end
+    previous = tab
+    tabs[key] = tab
   end
 
   local credit = label(window, "GameFontDisableSmall")
-  credit:SetPoint("BOTTOM", window, "BOTTOM", 0, 10)
-  credit:SetWidth(MAIN_WIDTH - 30)
-  credit:SetText("Data: AllTheThings and the game client tables"
-    .. (type(data) == "table" and data.build and (", build " .. tostring(data.build)) or "")
+  credit:SetPoint("BOTTOM", window, "BOTTOM", 0, 12)
+  oneLine(credit, MAIN_WIDTH - 30)
+  credit:SetText("Data: AllTheThings, game build "
+    .. (type(data) == "table" and data.build and tostring(data.build) or "?")
     .. ". The vendor is the final word.")
 
   buildCard()
   if settings().cardHidden then card:Hide() end
 
-  window:SetScript("OnShow", function() pcall(refresh) end)
-  window:SetScript("OnHide", function() pcall(onPanelHide) end)
+  window:SetScript("OnShow", function() selectTab(currentTab) end)
   window:SetScript("OnEvent", refreshSoon)
   for _, event in ipairs({ "CURRENCY_DISPLAY_UPDATE", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
     "UPDATE_FACTION", "PLAYER_MONEY", "GET_ITEM_INFO_RECEIVED", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" }) do
@@ -1563,7 +1679,6 @@ function Warkit_ToggleWindow()
     end
   end
   if window:IsShown() then
-    closing = true
     window:Hide()
   else
     window:Show()
