@@ -1,0 +1,129 @@
+package main
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Wowhead's WoW Forever database, read through its XML item feed: one small
+// file per item, made for programs to read. It has two things the other
+// sources lack: the PvP rank an item needs (a line of its tooltip), and the
+// facts of the items that exist only as server hotfixes, for which the client
+// table has no row.
+//
+// Only a part of the items is looked up (see run), one request at a time.
+const wowheadItem = "https://www.wowhead.com/forever/item=%d&xml"
+
+// whItem is what the feed says about one item.
+type whItem struct {
+	Found    bool // false: Wowhead has no such item
+	Name     string
+	Quality  int
+	ItemLvl  int
+	ReqLvl   int
+	Inv      int // inventory type, numbered as in the client table
+	Class    int
+	Subclass int
+	Buy      int // vendor price in copper, before any discount
+	Faction  int // required faction, 0 for none
+	Standing int // required standing, counted from 0 (Hated) like the client table
+	Rank     int // required PvP rank, 0 for none
+}
+
+type whFeed struct {
+	Error string `xml:"error"`
+	Item  struct {
+		Name    string `xml:"name"`
+		Level   int    `xml:"level"`
+		Quality struct {
+			ID int `xml:"id,attr"`
+		} `xml:"quality"`
+		Class struct {
+			ID int `xml:"id,attr"`
+		} `xml:"class"`
+		Subclass struct {
+			ID int `xml:"id,attr"`
+		} `xml:"subclass"`
+		Slot struct {
+			ID int `xml:"id,attr"`
+		} `xml:"inventorySlot"`
+		Tooltip string `xml:"htmlTooltip"`
+		Equip   string `xml:"jsonEquip"`
+	} `xml:"item"`
+}
+
+// "Requires Knight / Stone Guard (Rank 6)" in a tooltip.
+var whRankRe = regexp.MustCompile(`Requires [^<>()]*\(Rank (\d+)\)`)
+
+// parseWowhead reads one file of the item feed.
+func parseWowhead(body []byte) (*whItem, error) {
+	var feed whFeed
+	if err := xml.Unmarshal(body, &feed); err != nil {
+		return nil, err
+	}
+	if feed.Error != "" {
+		if strings.Contains(strings.ToLower(feed.Error), "not found") {
+			return &whItem{}, nil
+		}
+		return nil, fmt.Errorf("the feed answered %q", feed.Error)
+	}
+	if strings.TrimSpace(feed.Item.Name) == "" {
+		return nil, fmt.Errorf("no item in the answer; the feed's layout may have changed")
+	}
+	out := &whItem{Found: true, Name: strings.TrimSpace(feed.Item.Name), Quality: feed.Item.Quality.ID,
+		ItemLvl: feed.Item.Level, Inv: feed.Item.Slot.ID, Class: feed.Item.Class.ID, Subclass: feed.Item.Subclass.ID}
+	// jsonEquip is the inside of a JSON object, without the braces.
+	var equip struct {
+		Buy      int `json:"buyprice"`
+		ReqLvl   int `json:"reqlevel"`
+		Faction  int `json:"reqfaction"`
+		Standing int `json:"reqrep"`
+	}
+	if text := strings.TrimSpace(feed.Item.Equip); text != "" {
+		if err := json.Unmarshal([]byte("{"+text+"}"), &equip); err != nil {
+			return nil, fmt.Errorf("jsonEquip: %w", err)
+		}
+	}
+	out.Buy, out.ReqLvl, out.Faction, out.Standing = equip.Buy, equip.ReqLvl, equip.Faction, equip.Standing
+	if m := whRankRe.FindStringSubmatch(feed.Item.Tooltip); m != nil {
+		out.Rank, _ = strconv.Atoi(m[1])
+	}
+	return out, nil
+}
+
+// wowhead looks items up, each one once.
+type wowhead struct {
+	seen map[int]*whItem
+}
+
+func (w *wowhead) item(id int) (*whItem, error) {
+	if found, ok := w.seen[id]; ok {
+		return found, nil
+	}
+	body, err := fetch(fmt.Sprintf("wowhead/item-%d.xml", id), fmt.Sprintf(wowheadItem, id))
+	if err != nil {
+		return nil, err
+	}
+	found, err := parseWowhead(body)
+	if err != nil {
+		return nil, fmt.Errorf("wowhead item %d: %w", id, err)
+	}
+	if w.seen == nil {
+		w.seen = map[int]*whItem{}
+	}
+	w.seen[id] = found
+	return found, nil
+}
+
+// row gives the item's facts under the client table's column names, so an
+// item without a row there is handled like any other.
+func (i *whItem) row() row {
+	n := strconv.Itoa
+	return row{"Display_lang": i.Name, "OverallQualityID": n(i.Quality), "ItemLevel": n(i.ItemLvl),
+		"RequiredLevel": n(i.ReqLvl), "InventoryType": n(i.Inv), "BuyPrice": n(i.Buy),
+		"MinFactionID": n(i.Faction), "MinReputation": n(i.Standing)}
+}

@@ -118,6 +118,7 @@ No. Nothing is fetched while you play.
 
 * Item lists, sides, classes, honor and mark costs and battleground quests: [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings), MIT License, Copyright (c) AllTheThings WoW Addon.
 * Item facts, gold prices and required standings: the WoW Forever client tables, read through wago.tools.
+* Required PvP ranks, and the facts of items the client tables have no row for: [Wowhead's WoW Forever database](https://www.wowhead.com/forever).
 
 ## Feedback
 
