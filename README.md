@@ -5,7 +5,6 @@ battleground reputation and battleground quest reward your character can use tha
 with its price and what you still need: honor, Marks of Honor, gold, PvP rank or reputation standing.
 
 It also saves your character's PvP progress to a file, so tools outside the game can read it and plan with it.
-(Warkit was called PvP Progression Exporter up to version 1.1.0.)
 
 It saves what you spend to get PvP gear, and what you already have:
 

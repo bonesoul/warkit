@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -468,9 +469,10 @@ type item struct {
 	Standing int
 	NPC      int
 	Quest    int
-	From     int // upgrade: the rare piece
-	Seal     int // upgrade: the seal
-	Slot     int // seal: inventory type it upgrades
+	Quests   []int // every quest that rewards it (one per side, usually)
+	From     int   // upgrade: the rare piece
+	Seal     int   // upgrade: the seal
+	Slot     int   // seal: inventory type it upgrades
 	Mirrored bool
 	Checked  bool // the honor and mark cost matches a row of the client's cost table
 }
@@ -602,6 +604,9 @@ func run(out string, report bool) error {
 			it.Source, it.NPC = "rep", s.NPC
 		case s.Quest != 0 && it.Source == "":
 			it.Source, it.Quest = "quest", s.Quest
+			it.Quests = []int{s.Quest}
+		case s.Quest != 0 && it.Source == "quest" && !slices.Contains(it.Quests, s.Quest):
+			it.Quests = append(it.Quests, s.Quest)
 		}
 		if s.Faction != 0 && it.Faction == 0 {
 			it.Faction, it.Standing = s.Faction, s.Standing
@@ -745,6 +750,9 @@ func run(out string, report bool) error {
 	for _, it := range items {
 		usedVendors[it.NPC] = true
 		usedQuests[it.Quest] = true
+		for _, q := range it.Quests {
+			usedQuests[q] = true
+		}
 	}
 
 	text := render(build, items, vendors, quests, usedVendors, usedQuests)
@@ -793,7 +801,7 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 	b.WriteString("--   (those five are absent for an item the client table has no row for),\n")
 	b.WriteString("--   classes (absent: any class), armor, side \"H\"/\"A\" (absent: both),\n")
 	b.WriteString("--   src: honor (honor vendor), upgrade (rare piece `from` + `seal`), seal (upgrades\n")
-	b.WriteString("--   inventory type `slot`), rep (battleground vendor `npc`), quest (reward of `quest`),\n")
+	b.WriteString("--   inventory type `slot`), rep (battleground vendor `npc`), quest (reward of `quest`; `quests` when each side has its own),\n")
 	b.WriteString("--   bg battleground, honor, marks, gold (copper), rank PvP rank needed,\n")
 	b.WriteString("--   faction + standing (5 Friendly, 6 Honored, 7 Revered, 8 Exalted),\n")
 	b.WriteString("--   mirrored: price taken from the other side's counterpart,\n")
@@ -862,6 +870,14 @@ func render(build string, items map[int]*item, vendors map[int]*vendor, quests m
 		}
 		if it.Quest != 0 {
 			add("quest = %d", it.Quest)
+			if len(it.Quests) > 1 {
+				sort.Ints(it.Quests)
+				list := make([]string, len(it.Quests))
+				for i, q := range it.Quests {
+					list[i] = strconv.Itoa(q)
+				}
+				add("quests = { %s }", strings.Join(list, ", "))
+			}
 		}
 		if it.Mirrored {
 			add("mirrored = true")

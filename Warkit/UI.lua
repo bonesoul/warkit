@@ -223,6 +223,22 @@ local function goldText(copper)
 end
 
 -- Returns costText, needText (nil when nothing is missing), standingUnknown.
+-- The quest that rewards an item for this character: some rewards come from
+-- one quest per side.
+local function questOf(item, data, state)
+  local quests = data.quests
+  if type(quests) ~= "table" then return nil end
+  if type(item.quests) == "table" then
+    for _, id in ipairs(item.quests) do
+      local quest = quests[id]
+      if quest and (not quest.side or quest.side == "" or not state.side or quest.side == state.side) then
+        return quest
+      end
+    end
+  end
+  return item.quest and quests[item.quest] or nil
+end
+
 local function assess(item, data, state)
   local total = { honor = 0, gold = 0, marks = {} }
   local needs = {}
@@ -249,7 +265,7 @@ local function assess(item, data, state)
   end
   if total.gold > 0 then parts[#parts + 1] = goldText(total.gold) end
   if item.src == "quest" then
-    local quest = item.quest and data.quests and data.quests[item.quest]
+    local quest = questOf(item, data, state)
     parts[#parts + 1] = "quest: " .. (quest and quest.name or tostring(item.quest))
   end
   if #parts == 0 then parts[#parts + 1] = "price unknown" end
@@ -274,7 +290,7 @@ local function assess(item, data, state)
   end
   local faction, standing = item.faction, item.standing
   if item.src == "quest" and not standing then
-    local quest = item.quest and data.quests and data.quests[item.quest]
+    local quest = questOf(item, data, state)
     if quest then faction, standing = quest.faction, quest.standing end
   end
   if faction and standing then
