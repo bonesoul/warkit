@@ -33,7 +33,10 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
   (`Warkit.lua`), the reward data (`Data.lua`), the list of changes (`Changelog.lua`) and the window (`UI.lua`).
 - `README.md`: the page for players.
 - `CHANGELOG.md`: what changed in each version.
-- `docs/`: this file, and [saved-file.md](saved-file.md) on the file Warkit saves.
+- `docs/`: this file, [saved-file.md](saved-file.md) on the file Warkit saves, and
+  [curseforge-description.md](curseforge-description.md), the source of the CurseForge page's description. To
+  change that page, replace the whole text in CurseForge's editor with this file: the editor rewrites the centred
+  header when it loads the saved text, and saving that would break it.
 - `assets/screenshots/`: the pictures of the window shown in the README.
 - `assets/icons/`: the assistants' icons shown in the README, made from the addon's own `Warkit/art/` files. The
   GrokBot icon has a thin black rim and the ChatGPT mark a black tile there, so both show on a light page.
