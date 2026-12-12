@@ -12,7 +12,9 @@
 //     required standings and to check each cost against the client's own cost
 //     rows; ItemSet for the Premier sets and which rare piece an epic one
 //     upgrades (sets.go); the vendor tables of the appearance collection
-//     (client.go) for what each vendor sells.
+//     (client.go) for what each vendor sells; ItemXItemEffect, ItemEffect,
+//     SpellCastingRequirements and AreaGroupMember for the battleground an
+//     item's spell is tied to.
 //     RenownRewards for the PvP rank each kind of reward needs. Faction,
 //     GlobalStrings and the same vendor tables for which vendor sells an item
 //     and to which side (derive.go), UiMapAssignment and UiMap for where a
@@ -571,8 +573,8 @@ func run(out string, report bool) error {
 	// such items are asked of Wowhead.
 	hotfixed := map[int]bool{}    // items whose row is a hotfix row alone
 	changed := map[int][]string{} // item -> what a hotfix row changes in its table row
-	hotfixRead, hotfixUnsure := 0, 0
-	if hot, unsure, err := clientHotfixes(build); err != nil {
+	hotfixRead, hotfixLeft := 0, &hotfixSkipped{}
+	if hot, skipped, err := clientHotfixes(build); err != nil {
 		warn("the hotfix rows of the item table could not be read (%v); items without a table row are asked of Wowhead", err)
 	} else {
 		same, both := 0, 0
@@ -587,7 +589,7 @@ func run(out string, report bool) error {
 		if both > 0 && same*10 < both*9 {
 			warn("the hotfix rows of the item table name %d of %d known items differently; they are not used", both-same, both)
 		} else {
-			hotfixRead, hotfixUnsure = len(hot), unsure
+			hotfixRead, hotfixLeft = len(hot), skipped
 			floats := map[string]bool{}
 			for _, f := range itemSparseLayout {
 				if f.Kind == 'f' {
@@ -678,9 +680,10 @@ func run(out string, report bool) error {
 	groupOf := map[int]*seen{} // Premier armor: where the item sits in its class section
 	var web wowhead
 
-	// factsOf returns an item's facts: the client table's row, or for an item
-	// that exists only as a server hotfix (no row), what Wowhead says. An item
-	// that neither knows is not in the game: ok is false.
+	// factsOf returns an item's facts: its row of the client table or of the
+	// hotfix file, or for an item neither has a row for, what Wowhead says.
+	// When Wowhead does not know it either, nothing says what the item is:
+	// ok is false, and the item is left out.
 	factsOf := func(id int) (facts row, ok bool, err error) {
 		if facts, ok = sparse[id]; ok {
 			return facts, true, nil
@@ -830,6 +833,28 @@ func run(out string, report bool) error {
 			}
 		}
 	}
+	// Honor vendor items that neither a set nor a vendor table lists: the
+	// seals, insignias and battle standards by name, and the PvP mounts.
+	for _, id := range sortedInts(sparse) {
+		r := sparse[id]
+		by := ""
+		for _, name := range honorNames {
+			if name.MatchString(r["Display_lang"]) {
+				by = "item table, by its name"
+			}
+		}
+		human, orc := r.num("AllowableRace_0")&raceHuman != 0, r.num("AllowableRace_0")&raceOrc != 0
+		if b := base[id]; b.num("ClassID") == mountClass && b.num("SubclassID") == mountSubclass &&
+			r.num("RequiredLevel") == mountLevel && r.num("BuyPrice") == mountPrice && human != orc {
+			by = "item table, as a mount for one side's races"
+		}
+		if by == "" {
+			continue
+		}
+		if err := addListed(id, "honor", "", by); err != nil {
+			return err
+		}
+	}
 	// Gear that needs standing with a battleground's faction and has a gold
 	// price is sold by that battleground's supply officer. The rule is kept
 	// to rare and epic gear: the table also holds a few common items of these
@@ -857,6 +882,7 @@ func run(out string, report bool) error {
 		return err
 	}
 	twins := twinSides(sparse, stock, factionNames)
+	twinsByWords := twinSides(sparse, stock, nil) // without the factions' names, to see what those decide
 	for _, id := range sortedInts(twins) {
 		if err := addListed(id, "rep", twins[id].BG, "item table, by its other side's twin"); err != nil {
 			return err
@@ -997,6 +1023,10 @@ func run(out string, report bool) error {
 	for i, v := range pvpVendors {
 		listed[v.ID] = i
 	}
+	spellBG, err := clientSpellAreas(build)
+	if err != nil {
+		return err
+	}
 	where := tableSides(items, factionSide, stock, sets, setNames, words, twins)
 	for _, clash := range where.Clashes {
 		warn("the client tables disagree on a side: %s; the first is used", clash)
@@ -1005,7 +1035,15 @@ func run(out string, report bool) error {
 	sideBy := map[string]int{}
 	sideFromATT := map[string]int{}
 	vendorFromTables, vendorFromRules, vendorFromATT := 0, 0, 0
-	bgFromTables, bgFromATT := 0, 0
+	bgFromTables, bgFromATT, bgFromSpells := 0, 0, 0
+	vendorByFaction := 0
+	// The battleground an item's spell is tied to, against the one the item
+	// is listed under: a check on every item, quest rewards included.
+	for _, id := range sortedItems(items) {
+		if it := items[id]; spellBG[id] != "" && it.BG != "" && spellBG[id] != it.BG {
+			warn("item %d %q is listed under battleground %q, its spell can be cast only in %q", id, it.Name, it.BG, spellBG[id])
+		}
+	}
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Source != "honor" && it.Source != "rep" {
@@ -1042,6 +1080,10 @@ func run(out string, report bool) error {
 					}
 				}
 			}
+			if fromTables == "" && spellBG[id] != "" {
+				fromTables = spellBG[id] // the only place its spell can be cast
+				bgFromSpells++
+			}
 			switch {
 			case fromTables == "":
 				bgFromATT++
@@ -1056,7 +1098,10 @@ func run(out string, report bool) error {
 				it.Faction = bgFactions[it.BG][it.Side]
 			}
 		}
-		found, source := where.Vendors[id], "the client tables say"
+		found, source := where.Vendors[id], "the client's vendor tables say"
+		if len(found) > 0 && !where.Stocked[id] {
+			source = "by the faction it needs,"
+		}
 		if len(found) == 0 {
 			found, source = ruleVendors(it, officer(it)), "by the rules of rules.go"
 		}
@@ -1081,8 +1126,10 @@ func run(out string, report bool) error {
 				id, it.Name, source, pvpVendors[listed[found[0]]].Name, it.NPC)
 			it.NPC = found[0]
 		}
-		if len(where.Vendors[id]) > 0 {
+		if where.Stocked[id] {
 			vendorFromTables++
+		} else if len(where.Vendors[id]) > 0 {
+			vendorByFaction++
 		} else {
 			vendorFromRules++
 		}
@@ -1095,7 +1142,7 @@ func run(out string, report bool) error {
 	// with that side's faction of the battleground. The vendors come from the
 	// client tables first, then from the rules of rules.go, then from the
 	// places AllTheThings lists the item.
-	bothSides := 0
+	bothSides, bothStocked := 0, 0
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Side != "" || it.NPC == 0 {
@@ -1115,6 +1162,9 @@ func run(out string, report bool) error {
 		}
 		it.NPCs = bySide
 		bothSides++
+		if where.Stocked[id] && slices.Contains(where.Vendors[id], bySide["H"]) && slices.Contains(where.Vendors[id], bySide["A"]) {
+			bothStocked++
+		}
 		if it.Standing == 0 {
 			continue
 		}
@@ -1281,6 +1331,9 @@ func run(out string, report bool) error {
 			if !recorded.empty() && recorded.key() != rule.key() {
 				warn("item %d %q: by the price rule of rules.go it costs %s, AllTheThings records %s; the rule is used", id, it.Name, rule.key(), recorded.key())
 			}
+			if known && it.Source == "honor" && sparse[id].num("Flags_1")&honorDirect == 0 {
+				warn("item %d %q has an honor price by the rule of rules.go, but the client's item table does not flag it like the other items bought for honor", id, it.Name)
+			}
 			it.Mirrored = recorded.empty()
 			it.Honor, it.Marks = rule.Honor, rule.Marks
 			priceByRule++
@@ -1361,6 +1414,29 @@ func run(out string, report bool) error {
 		}
 		if !attSeen[id] {
 			completed++
+		}
+	}
+	// The open Darkspear Islands items (rules.go): a row or a source for any
+	// of the ten is news.
+	sourced, err := clientSourced(build)
+	if err != nil {
+		return err
+	}
+	for _, open := range openItems {
+		for _, id := range []int{open.Horde, open.Alliance} {
+			_, row := sparse[id]
+			if row || sourced[id] {
+				warn("item %d of the open items of rules.go now has a row in the client's item table (%v) or a source in the appearance collection (%v); look at the pair %d and %d again",
+					id, row, sourced[id], open.Horde, open.Alliance)
+			}
+		}
+		if items[open.Horde] == nil || items[open.Alliance] != nil {
+			warn("the open items %d and %d of rules.go: the Horde's is expected in the data and the Alliance's is not; this has changed", open.Horde, open.Alliance)
+		}
+	}
+	for _, id := range hotfixLeft.Removed {
+		if it := items[id]; it != nil {
+			warn("item %d %q has a hotfix record of the status that stands for a removed row; it is still in the data", id, it.Name)
 		}
 	}
 	// What the client tables list and AllTheThings does not, and what a
@@ -1501,8 +1577,10 @@ func run(out string, report bool) error {
 				fromHotfix++
 			}
 		}
-		fmt.Printf("%d hotfix rows of the item table read (%d items left out as unsure); %d items of the data have their facts from one\n", hotfixRead, hotfixUnsure, fromHotfix)
-		fmt.Printf("%d items are in neither (facts from Wowhead)\n", len(missing))
+		fmt.Printf("%d hotfix rows of the item table read; %d items of the data have their facts from one\n", hotfixRead, fromHotfix)
+		fmt.Printf("%d items of the hotfix file left out: %d with no valid record, %d with a valid row beside a record that is not valid, %d with different valid rows\n",
+			hotfixLeft.total(), hotfixLeft.NoRow, hotfixLeft.Mixed, hotfixLeft.Conflict)
+		fmt.Printf("%d items are in neither (facts from Wowhead): %v\n", len(missing), sortedInts(missing))
 		fmt.Printf("%d honor prices are by the price rule of rules.go; %d from AllTheThings alone\n", priceByRule, priceByATT)
 		fromTables, fromATT := 0, 0
 		for id, it := range items {
@@ -1517,7 +1595,8 @@ func run(out string, report bool) error {
 		}
 		fmt.Printf("%d vendor items are listed by the client tables (ItemSet, the vendor tables, the item table); %d by AllTheThings alone\n", fromTables, fromATT)
 		fmt.Printf("%d epic pieces are paired with their rare piece by the client's sets; %d set pieces are not in AllTheThings\n", paired, completed)
-		fmt.Printf("%d battleground vendor items have their battleground from the client tables; %d from AllTheThings alone\n", bgFromTables, bgFromATT)
+		fmt.Printf("%d battleground vendor items have their battleground from the client tables (%d of them from the area of their spell); %d from AllTheThings alone\n", bgFromTables, bgFromSpells, bgFromATT)
+		fmt.Printf("%d items are twins of the other side's form; the factions' names decide %d of them\n", len(twins), len(twins)-len(twinsByWords))
 		fmt.Printf("%d items are confirmed at their vendor by the client's vendor tables\n", len(confirmed))
 		fmt.Printf("%d items have their PvP rank from the client's RenownRewards table; %d compared with Wowhead\n", ranked, compared)
 		total := 0
@@ -1534,9 +1613,9 @@ func run(out string, report bool) error {
 		}
 		fmt.Printf("%d vendor items have their side from the client tables (%s)\n", total, strings.Join(rules, ", "))
 		fmt.Printf("%d vendor items have their side from AllTheThings alone (%s)\n", alone, strings.Join(kinds, ", "))
-		fmt.Printf("%d items have their vendor from the client tables, %d by the rules of rules.go; %d from AllTheThings alone\n", vendorFromTables, vendorFromRules, vendorFromATT)
+		fmt.Printf("%d items have their vendor from the client's vendor tables, %d by the faction they need, %d by the rules of rules.go; %d from AllTheThings alone\n", vendorFromTables, vendorByFaction, vendorFromRules, vendorFromATT)
 		fmt.Printf("%d vendors are placed by the client tables; %d by AllTheThings alone\n", placed, placedByATT)
-		fmt.Printf("%d items sold to both sides have a vendor for each side\n", bothSides)
+		fmt.Printf("%d items sold to both sides have a vendor for each side: %d by the client's vendor tables, %d by the rules of rules.go\n", bothSides, bothStocked, bothSides-bothStocked)
 		fmt.Printf("%d warnings\n", len(warnings))
 		for _, w := range warnings {
 			fmt.Println("  " + w)

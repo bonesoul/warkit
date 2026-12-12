@@ -98,6 +98,49 @@ const pvpCovenant = 46
 // gold alone (mounts, tabards, battle standards) and on battleground items.
 const honorSold = 0x1000
 
+// honorDirect is a bit of ItemSparse.Flags_1 that, on this build, every item
+// bought directly for honor carries beside honorSold, and the seals do not.
+// It is only watched: an honor price on an item without it is reported.
+const honorDirect = 0x4
+
+// Honor vendor items that are in no set and have no appearance, so that
+// neither ItemSet nor the vendor tables list them: the seals, the insignias
+// and the battle standards, by their whole name in the client's item table.
+var honorNames = []*regexp.Regexp{
+	regexp.MustCompile(`^Premier Emboldened .* Seal$`),
+	regexp.MustCompile(`^Greater Insignia of the (Horde|Alliance)$`),
+	regexp.MustCompile(`^Premier .*Insignia$`),
+	regexp.MustCompile(`^(Horde|Alliance) Battle Standard$`),
+}
+
+// The PvP mounts in the client's item table: a mount (item class and subclass
+// below) for one side's races, at this level and gold price.
+const (
+	mountClass    = 15
+	mountSubclass = 5
+	mountLevel    = 40
+	mountPrice    = 1000000 // copper
+)
+
+// bgAreas is the area of each battleground in the client's AreaTable. An item
+// whose spell can be cast only there belongs to that battleground.
+var bgAreas = map[int]string{2597: "AV", 3277: "WSG", 3358: "AB", 16606: "DI"}
+
+// openItems are five Horde items of the Darkspear Islands, the lowest of
+// their series, with the Alliance item that stands at the same place in the
+// Alliance's series. None of the ten has a row in the client's item table or
+// among its hotfixes, and none has a vendor among the appearance sources,
+// while every other item of both series has both. The five Horde items are in
+// the data on Wowhead's word; whether a vendor sells any of the ten is not
+// known. The builder reports when one of them gains a row or a source.
+var openItems = []struct{ Horde, Alliance int }{
+	{272078, 271923}, // Darkspear Raider's Cloak
+	{272082, 271927}, // Darkspear Raider's Reaper
+	{272086, 271931}, // Darkspear Insurgent's Spellblade
+	{272090, 271935}, // Tome of the Darkspear Prophecy
+	{272094, 271939}, // Darkspear Skirmisher's Bludgeon
+}
+
 // What an honor vendor item costs. The client's cost table has every price as
 // a row, but no table ties an item to its row; the price follows the item's
 // quality, item level and slot, not its side or class. Marks is the number of

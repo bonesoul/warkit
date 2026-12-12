@@ -19,6 +19,7 @@ type tableFacts struct {
 	Side    map[int]string // item -> "H", "A" or "" (both); absent: the tables do not say
 	How     map[int]string // item -> the rule that gave its side
 	Vendors map[int][]int  // item -> the named vendors of pvpVendors that sell it, in list order
+	Stocked map[int]bool   // item -> its Vendors are read from the vendor tables, not worked out from its faction
 	Clashes []string       // where two rules give an item different sides
 }
 
@@ -27,7 +28,7 @@ type tableFacts struct {
 // sets is clientSets with setNames the name of each, words is clientSideWords,
 // twins is twinSides.
 func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]map[int]bool, sets [][]int, setNames []string, words *sideWords, twins map[int]bgSide) *tableFacts {
-	out := &tableFacts{Side: map[int]string{}, How: map[int]string{}, Vendors: map[int][]int{}}
+	out := &tableFacts{Side: map[int]string{}, How: map[int]string{}, Vendors: map[int][]int{}, Stocked: map[int]bool{}}
 	wanted := func(id int) bool {
 		it := items[id]
 		return it != nil && (it.Source == "honor" || it.Source == "rep")
@@ -199,6 +200,7 @@ func tableSides(items map[int]*item, factionSide map[int]string, stock map[int]m
 				found = append(found, v.ID)
 			}
 		}
+		out.Stocked[id] = len(found) > 0
 		if len(found) == 0 && it.NeedFaction != 0 {
 			for _, v := range pvpVendors {
 				if v.Kind == "bg" && bgFactions[v.BG][v.Side] == it.NeedFaction {

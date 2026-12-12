@@ -7,13 +7,18 @@ shipped in the zip. Nothing is fetched while you play.
 
 - The battleground quests and their rewards come from
   [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT License, Copyright (c) AllTheThings WoW
-  Addon). So do the vendor items no client table lists, with their battleground: mostly consumables, mounts
-  and battle standards, and the seals. For everything else AllTheThings is the check: the builder reports
-  each place where it differs from the client tables or lacks what they have.
+  Addon). So do the vendor items no client table lists: twenty battleground items sold to both sides, such as
+  consumables and runes, and the five open items below. For everything else AllTheThings is the check: the
+  builder reports each place where it differs from the client tables or lacks what they have.
 - The item list starts from the client tables: the pieces of the Premier sets, everything the vendor tables
-  of the appearance collection say a PvP vendor sells, rare and epic gear with a gold price that needs standing
-  with a battleground's faction, and the battleground items that come in a form for each side (see sides
-  below). An item's battleground is that of its vendor, of the faction it needs standing with, or of its twin.
+  of the appearance collection say a PvP vendor sells, the seals, insignias and battle standards by their
+  names, the mounts for one side's races at the PvP mounts' level and price, rare and epic gear with a gold
+  price that needs standing with a battleground's faction, and the battleground items that come in a form for
+  each side (see sides below).
+- An item's battleground is that of its vendor, of the faction it needs standing with, or of its twin. Failing
+  those, it is the battleground the item's spell is tied to: a spell can require an area, and when the only
+  area a used item's spell allows is a battleground, the item belongs there. A spell allowed in a list of
+  areas says nothing. The same link is a check on every item that has one, quest rewards included.
 - Honor and mark prices come from a rule in `rules.go`: the price follows an item's quality, item level and
   slot, and a seal's follows the slot it upgrades. The client's item table marks what is bought for honor
   (a flag), and its cost table has every price as a row, but no table ties an item to its row, so the rule is
@@ -41,9 +46,11 @@ shipped in the zip. Nothing is fetched while you play.
   opens the name of that side's faction. Where the tables say nothing, AllTheThings' word stands: twenty
   battleground items sold to both sides, such as consumables and runes. Where both speak, the builder reports
   each difference and uses the tables.
-- Which vendor sells an item comes from the same vendor tables. For an item they do not list, `rules.go`
-  decides: a battleground item is sold by the supply officer of its battleground and side, a mount by the
-  hall's mount vendor, an accessory of a rank by the hall's officer accessory vendor. AllTheThings is compared.
+- Which vendor sells an item comes from the same vendor tables. For an item they do not list, the vendor is
+  worked out, not read: an item that needs standing with a battleground's faction is given that faction's
+  supply officer, and failing that `rules.go` decides: a battleground item is sold by the supply officer of
+  its battleground and side, a mount by the hall's mount vendor, an accessory of a rank by the hall's officer
+  accessory vendor. The report counts the three kinds apart. AllTheThings is compared.
 - An item sold to both sides has a vendor on each side and needs standing with that side's faction. The data
   file writes both (`npcs` and `factions`, keyed `H` and `A`) and the window reads the character's own.
 - The client has no row for a vendor creature, so `rules.go` lists the PvP vendors by name, side and
@@ -55,7 +62,13 @@ shipped in the zip. Nothing is fetched while you play.
   hotfixes it was sent in its `DBCache.bin` file; [Raidbots](https://www.raidbots.com/developers) collects
   that file for each build and offers it for anyone to use. `hotfix.go` reads the item rows from it. A hotfix
   row fills in an item the table lacks and stands in place of a row it changes; a change to an item of the
-  data is reported. An item whose records in the file are not all valid and alike is left out.
+  data is reported. An item whose records in the file are not all valid and alike is left out, and the report
+  counts those by kind.
+- Five Horde items of the Darkspear Islands, the lowest of their series, have no row in the item table or
+  among the hotfixes and no vendor among the appearance sources; nor have the five Alliance items at the same
+  place of the Alliance's series, while every other item of both series has both. `rules.go` lists the ten as
+  `openItems`. The five Horde items are in the data on Wowhead's word, and whether a vendor sells any of the
+  ten is not known. The builder reports when one of them gains a row or a source.
 - When the file is missing for a build or cannot be read, the run goes on, and the facts of an item with no row
   are read from the item feed of [Wowhead's WoW Forever database](https://www.wowhead.com/forever), one
   request per item. That is also where the few items come from that have no row in either. With `-check` the
