@@ -1617,12 +1617,13 @@ local function paragraph(pane, y, text)
 end
 
 local ABOUT = {
+  author = "Bonesoul", character = "Nitro Omar", realm = "EU PvP",
   guild = "Infinitum Forever", site = "https://infinitumgaming.net",
   source = "github.com/bonesoul/warkit",
   icon = "Interface\\AddOns\\Warkit\\icon",
 }
 
--- Something from the addon's own .toc file ("Version", "Author"), or nil.
+-- Something from the addon's own .toc file ("Version"), or nil.
 local function tocLine(key)
   local value = api("C_AddOns", "GetAddOnMetadata", "Warkit", key) or api(nil, "GetAddOnMetadata", "Warkit", key)
   return type(value) == "string" and value ~= "" and value or nil
@@ -1669,7 +1670,7 @@ local function buildAboutPage(page)
   local version = tocLine("Version")
 
   -- The addon: its icon, name and what it is for.
-  local _, y = headerAt(left, 0, "Warkit", version and ("version " .. version) or nil)
+  local _, y = headerAt(left, 0, "Warkit")
   local card = cardFrame(left)
   card:SetSize(PANE_WIDTH, 84)
   card:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y)
@@ -1687,10 +1688,18 @@ local function buildAboutPage(page)
   tint(what, DIM)
   y = y + 84 + SECTION_GAP
 
+  -- The author with the character played: a rogue of the Horde.
+  local classImage = atlasPicture("classicon-rogue", 16)
+  if classImage == "" then
+    classImage = "|TInterface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes:16:16:0:0:256:256:127:190:0:64|t"
+  end
+  local author = ABOUT.author .. "  |cffa89c88(|r" .. classImage .. " " .. ABOUT.character .. " |cffa89c88of the|r "
+    .. withPicture(picture(SIDE_LOOK.H.icon, 16, true), ABOUT.realm) .. "|cffa89c88)|r"
+
   local game, build = api(nil, "GetBuildInfo")
   local rows = {
     { "Version", version or "?" },
-    { "Author", tocLine("Author") or "?" },
+    { "Author", author },
     { "Game", "WoW Forever" .. (game and (" " .. tostring(game)) or "") .. (build and (" (" .. tostring(build) .. ")") or "") },
     { "Reward data", "game build " .. (type(data) == "table" and data.build and tostring(data.build) or "?") },
     { "Source code", ABOUT.source, true },
@@ -1726,10 +1735,37 @@ local function buildAboutPage(page)
   end
   y = y + 4 * STAT_ROW_HEIGHT + SECTION_GAP
 
+  -- How tall a paragraph is, to place what comes under it; a guess when the
+  -- client does not tell.
+  local function tall(fs, guess)
+    local measured, high = pcall(fs.GetStringHeight, fs)
+    return measured and type(high) == "number" and high > 10 and math.ceil(high) or guess
+  end
+
   _, y = headerAt(right, y, "The Data")
-  paragraph(right, y + 2, "Reward lists come from AllTheThings; item facts, gold prices and required standings from the game's own tables"
+  local text = paragraph(right, y + 2, "Reward lists come from AllTheThings; item facts, gold prices and required standings from the game's own tables"
     .. (type(data) == "table" and data.build and (", build " .. tostring(data.build)) or "")
     .. ". Prices can change with a game update: the vendor is the final word.")
+  y = y + tall(text, 54) + SECTION_GAP + 6
+
+  -- The saved file, and how an assistant gets it.
+  _, y = headerAt(right, y, "Your Data and AI Assistants")
+  text = paragraph(right, y + 2, "Warkit saves your PvP progress, gear and bags to a plain file. Assistants such as GrokBot, "
+    .. "ChatGPT and Claude can read it and make your PvP gearing plan: what to buy now, what to save for and where to farm it.")
+  y = y + tall(text, 54) + 10
+  for index, spec in ipairs({
+    { "1.  Save your data", "/warkit dump, then /reload" },
+    { "2.  Give the assistant the file", "SavedVariables\\Warkit.lua" },
+    { "3.  Ask it", "for your PvP gearing plan" },
+  }) do
+    row = statRow(right, PANE_WIDTH, index, spec[1])
+    row:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
+    row.value:SetText(spec[2])
+  end
+  y = y + 3 * STAT_ROW_HEIGHT + 8
+  paragraph(right, y, "The file is in your game folder: Account\\<account name>\\SavedVariables\\Warkit.lua "
+    .. "(WTF\\Account\\... on other clients). The game writes it only on a reload, logout or exit. "
+    .. "For assistants that take skill files there is a ready one in the source code, under skills/warkit-gear-planner.")
 
   return { refresh = function() end }
 end

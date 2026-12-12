@@ -83,8 +83,8 @@ Any other script can read the file too: it is plain, flat Lua.
   - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Changelog**: what changed in each version.
   - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
-  - **About**: the addon's version, author and source, the guild it comes from, the commands, and where the
-    data comes from.
+  - **About**: the addon's version, author and source, the guild it comes from, the commands, where the data
+    comes from, and how to use your saved data with an assistant.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
 - `/warkit summary` prints a short summary in chat: title, Honor Points, kills, battleground reputations, marks,

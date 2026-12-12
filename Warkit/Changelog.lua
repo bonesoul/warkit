@@ -29,7 +29,7 @@ WarkitChangelog = {
         items = {
           "The window has six tabs: Overview, Paths, Reputation, Changelog, Settings and About. The Gear, All Gear and Honor & Rank tabs are gone: Overview and Paths do their job.",
           "The window opens on the new Overview tab. It has what was on the left of Honor & Rank (your rank and Rank Points, the next rank's rewards, your progress and Marks of Honor), and beside it the upgrades to go for next, your standing with the four battleground factions, and your gear in short. A click on an upgrade opens its slot on the Paths tab.",
-          "The Guide tab is now the About tab, the last one: the addon's version, author and source, the guild it comes from with its website, the commands, and where the data comes from. An address can be copied: click it and press Ctrl+C.",
+          "The Guide tab is now the About tab, the last one: the addon's version, author and source, the guild it comes from with its website, the commands, where the data comes from, and how assistants such as GrokBot, ChatGPT and Claude can use your saved data. An address can be copied: click it and press Ctrl+C.",
           "Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.",
           "/warkit on its own now opens the window; /warkit show still works. The summary in chat moved to /warkit summary.",
           "Prices and what you still need show the game's icons in place of words: honor, each battleground's Mark of Honor, gold and silver coins, the badge of a required rank, and a quest marker for quest rewards.",

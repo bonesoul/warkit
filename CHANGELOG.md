@@ -51,8 +51,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
   your standing with the four battleground factions, and your gear in short. A click on an upgrade opens its
   slot on the Paths tab.
 - The Guide tab is now the About tab, the last one: the addon's version, author and source, the guild it comes
-  from with its website, the commands, and where the data comes from. An address can be copied: click it and
-  press Ctrl+C.
+  from with its website, the commands, where the data comes from, and how assistants such as GrokBot, ChatGPT
+  and Claude can use your saved data. An address can be copied: click it and press Ctrl+C.
 - Your Marks of Honor are in the bottom line of the window, next to your honor, on every tab.
 - `/warkit` on its own now opens the window; `/warkit show` still works. The summary in chat moved to
   `/warkit summary`.
