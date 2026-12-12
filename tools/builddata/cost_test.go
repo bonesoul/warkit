@@ -103,9 +103,9 @@ func TestOldItems(t *testing.T) {
 		"    [12793] = { name = \"Brave Stonehide\", side = \"H\" },\n" +
 		"  },\n" +
 		"}\n"
-	items, unread := oldItems(text)
-	if len(items) != 4 || len(unread) != 0 {
-		t.Fatalf("read %d items with %d unread, want 4 and 0: %v", len(items), len(unread), unread)
+	items, unread, whole := oldItems(text)
+	if len(items) != 4 || len(unread) != 0 || !whole {
+		t.Fatalf("read %d items with %d unread, whole %v; want 4, 0 and true: %v", len(items), len(unread), whole, unread)
 	}
 	for id, want := range map[int]string{
 		274444: "15000 copper + 5250 honor",
@@ -142,18 +142,38 @@ func TestOldItemsUnread(t *testing.T) {
 		"a string left open":        `    [5] = { name = "x, src = "honor" },`,
 		"something else":            `    local x = 5`,
 	} {
-		items, unread := oldItems("WarkitData = {\n  items = {\n" + line + "\n  },\n}\n")
-		if len(items) != 0 || len(unread) != 1 {
-			t.Errorf("%s: read %d items with %d unread, want 0 and 1", name, len(items), len(unread))
+		items, unread, whole := oldItems("WarkitData = {\n  items = {\n" + line + "\n  },\n}\n")
+		if len(items) != 0 || len(unread) != 1 || !whole {
+			t.Errorf("%s: read %d items with %d unread, whole %v; want 0, 1 and true", name, len(items), len(unread), whole)
 		}
 	}
 	// The same item twice: the second is not read over the first.
 	twice := "items = {\n[5] = { name = \"x\", src = \"honor\", gold = 1 },\n[5] = { name = \"x\", src = \"honor\" },\n},\n"
-	if items, unread := oldItems(twice); len(items) != 1 || len(unread) != 1 {
+	if items, unread, _ := oldItems(twice); len(items) != 1 || len(unread) != 1 {
 		t.Errorf("an item twice: read %d items with %d unread, want 1 and 1", len(items), len(unread))
 	}
 	// A file with no items table has no items, and nothing unread.
-	if items, unread := oldItems("x = { [5] = { src = \"honor\", honor = 5 } }"); len(items) != 0 || len(unread) != 0 {
+	if items, unread, _ := oldItems("x = { [5] = { src = \"honor\", honor = 5 } }"); len(items) != 0 || len(unread) != 0 {
 		t.Errorf("no items table: read %d items with %d unread, want 0 and 0", len(items), len(unread))
+	}
+}
+
+// A file that stops between two items, or whose items table runs into the
+// next table, is cut off: the items it still has are not the whole of it.
+func TestOldItemsCutOff(t *testing.T) {
+	item := "    [5] = { name = \"x\", src = \"honor\", gold = 1 },\n"
+	for name, c := range map[string]struct {
+		text  string
+		whole bool
+	}{
+		"a whole file":            {"WarkitData = {\n  items = {\n" + item + "  },\n  vendors = {\n  },\n}\n", true},
+		"the file ends after one": {"WarkitData = {\n  items = {\n" + item, false},
+		"another table starts":    {"WarkitData = {\n  items = {\n" + item + "  vendors = {\n  },\n}\n", false},
+		"nothing after the brace": {"WarkitData = {\n  items = {\n", false},
+	} {
+		items, unread, whole := oldItems(c.text)
+		if whole != c.whole || len(unread) != 0 || (len(items) != 1 && name != "nothing after the brace") {
+			t.Errorf("%s: read %d items with %d unread, whole %v; want whole %v", name, len(items), len(unread), whole, c.whole)
+		}
 	}
 }
