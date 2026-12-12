@@ -33,7 +33,7 @@ file; it never buys, equips or moves anything.
 ## Use it with your own assistant
 
 The instructions GrokBot follows are in this repository:
-[skills/pvp-progression-planner/SKILL.md](skills/pvp-progression-planner/SKILL.md). Hand that file to your own
+[skills/warkit-gear-planner/SKILL.md](skills/warkit-gear-planner/SKILL.md). Hand that file to your own
 GrokBot, or to any assistant that takes skill files, and ask it for your PvP gearing page. It finds the saved
 file, works out your progress and builds the page; on later runs it updates the same page and tells you what
 changed.
@@ -156,7 +156,7 @@ folder into `Interface\AddOns` and `/reload`; no release is needed.
 - `Warkit/`: the addon, the folder that goes into `Interface\AddOns`: the `.toc`, the exporter
   (`Warkit.lua`), the reward data (`Data.lua`) and the window (`UI.lua`).
 - `tools/builddata/`: the Go program that writes `Data.lua`.
-- `skills/pvp-progression-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
+- `skills/warkit-gear-planner/SKILL.md`: the assistant skill that turns the saved file into a gearing page.
 - `.github/workflows/release.yml`: the release build.
 - `.github/workflows/update-data.yml`: regenerates the reward data.
 

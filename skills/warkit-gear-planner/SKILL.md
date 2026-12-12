@@ -1,9 +1,9 @@
 ---
-name: PvP progression planner
+name: Warkit gear planner
 description: Use when the user asks what PvP gear they can buy, how close they are to the next PvP item, where to farm honor/marks/reputation, or to build or update their PvP gearing page from the Warkit addon. Manual, on request.
 ---
 
-# PvP progression planner (Warkit)
+# Warkit gear planner
 
 Turns the **Warkit** addon's saved data into a PvP gearing Page: what the character can buy now, every PvP item they could work toward, what each one still needs, and where to farm it fastest.
 
