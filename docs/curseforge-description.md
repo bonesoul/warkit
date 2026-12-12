@@ -1,4 +1,4 @@
-<p style="text-align:center"><img src="https://raw.githubusercontent.com/bonesoul/warkit/master/assets/logo.png" width="160" alt="Warkit logo"></p>
+<p style="text-align:center"><img src="https://raw.githubusercontent.com/bonesoul/warkit/master/assets/logo.png" alt="Warkit logo"></p>
 
 <h1 style="text-align:center">Warkit</h1>
 

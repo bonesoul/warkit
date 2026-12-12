@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" width="112" alt="Warkit logo">
+  <img src="assets/logo.png" width="160" alt="Warkit logo">
 </p>
 
 <h1 align="center">Warkit</h1>
