@@ -539,14 +539,24 @@ local function buildSlots(state)
   return out
 end
 
--- Short status of an entry: text and its colour.
+-- Short status of an entry: its text, the text's colour, how full the bar
+-- below the entry's text is (0..1) and the bar's colour. Only the bar is colour
+-- coded by progress: blue for a quest reward, green for one that is ready, and
+-- from red over orange to yellow as more of the price is held.
+local BAR_COLOURS = {
+  quest = { 0.2, 0.5, 0.85 }, ready = { 0.2, 0.7, 0.2 }, check = { 0.8, 0.68, 0.1 },
+  low = { 0.8, 0.22, 0.15 }, mid = { 0.85, 0.5, 0.1 }, high = { 0.8, 0.7, 0.1 },
+}
 local function statusOf(entry)
-  if not entry then return "Best", 0.5, 0.5, 0.5 end
+  if not entry then return "Best", 0.5, 0.5, 0.5, 0, nil end
   local a = entry.a
-  if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1 end
-  if a.ready then return "Ready", 0.25, 1, 0.25 end
-  if not a.need and a.unknown then return "Check", 1, 0.82, 0 end
-  return math.floor(a.progress * 100 + 0.5) .. "%", 1, 0.45, 0.35
+  if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
+  if a.ready then return "Ready", 0.25, 1, 0.25, 1, BAR_COLOURS.ready end
+  if not a.need and a.unknown then return "Check", 1, 0.82, 0, 1, BAR_COLOURS.check end
+  local share = math.max(0, math.min(1, tonumber(a.progress) or 0))
+  local text = math.floor(share * 100 + 0.5) .. "%"
+  local colour = share < 0.34 and BAR_COLOURS.low or share < 0.67 and BAR_COLOURS.mid or BAR_COLOURS.high
+  return text, 1, 0.45, 0.35, share, colour
 end
 
 -- The featured entry of every slot, what to go for first on top.
@@ -568,7 +578,7 @@ local function nameOf(item)
   return "|c" .. (QUALITY_COLORS[item.q or 1] or "ffffffff") .. tostring(item.name) .. "|r"
 end
 
--- Returns the lines of the full gear list: { header = text }, { id, text, right, sub }
+-- Returns the lines of the full gear list: { header = text }, { id, text, right, sub, entry }
 -- for a reward, or { text } for a remark.
 local function buildLines(slots)
   local lines = {}
@@ -594,7 +604,7 @@ local function buildLines(slots)
       elseif a.unknown then
         sub = sub .. "  |cffffd100standing not known|r"
       end
-      lines[#lines + 1] = { id = entry.id, text = left, right = right, sub = sub }
+      lines[#lines + 1] = { id = entry.id, text = left, right = right, sub = sub, entry = entry }
     end
     if s.more > 0 then
       lines[#lines + 1] = { text = "|cff808080... and " .. s.more .. " lower ones|r" }
@@ -823,6 +833,47 @@ local function stripe(row)
   return band
 end
 
+-- A thin progress bar along the bottom of a row, below its text: a dark track
+-- and a coloured fill as wide as the share it shows. left and bottom place it
+-- in the row. Hidden until setBar gives it something to show.
+local function rowBar(row, left, width, bottom, height)
+  local bar = { width = width }
+  bar.track = row:CreateTexture(nil, "ARTWORK", nil, 1)
+  fill(bar.track, 0, 0, 0, 0.6)
+  bar.track:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", left, bottom)
+  bar.track:SetSize(width, height)
+  bar.track:Hide()
+  bar.fill = row:CreateTexture(nil, "ARTWORK", nil, 2)
+  bar.fill:SetTexture(BAR_TEXTURE)
+  bar.fill:SetPoint("BOTTOMLEFT", bar.track, "BOTTOMLEFT", 0, 0)
+  bar.fill:SetSize(1, height)
+  bar.fill:Hide()
+  return bar
+end
+
+-- share 0..1 and a colour; without a colour the bar is hidden.
+local function setBar(bar, share, colour)
+  if not colour or not share then
+    bar.track:Hide()
+    bar.fill:Hide()
+    return
+  end
+  bar.track:Show()
+  if share <= 0 then
+    bar.fill:Hide()
+    return
+  end
+  bar.fill:SetWidth(math.max(1, bar.width * math.min(1, share)))
+  bar.fill:SetVertexColor(colour[1], colour[2], colour[3], 1)
+  bar.fill:Show()
+end
+
+-- Shows an entry's progress on the bar of its row.
+local function showBar(bar, entry)
+  local _, _, _, _, share, colour = statusOf(entry)
+  setBar(bar, share, colour)
+end
+
 -- A row with a gold label on the left and a white value on the right; the
 -- value takes the room the label leaves.
 local STAT_ROW_HEIGHT = 27
@@ -849,6 +900,7 @@ local function listRow(parent, width, index, height)
   row:SetSize(width, height)
   row.band = stripe(row)
   if index % 2 == 0 then row.band:Hide() end
+  row.bar = rowBar(row, height + 8, width - height - 20, 1, 3)
   row.pick = row:CreateTexture(nil, "BORDER")
   row.pick:SetAllPoints(row)
   fill(row.pick, 1, 0.82, 0, 0.16)
@@ -1414,6 +1466,7 @@ local function buildGearPage(page)
       local entry = s and s.featured or nil
       row.itemID = entry and entry.id or nil
       row.value:SetText(statusText(entry))
+      showBar(row.bar, entry)
       if entry then
         tint(row.label, GOLD)
         row.name:SetText(nameOf(entry.item))
@@ -1432,6 +1485,7 @@ local function buildGearPage(page)
         row.label:SetText(nameOf(entry.item))
         row.slot:SetText(entry.slot.label)
         row.value:SetText(statusText(entry))
+        showBar(row.bar, entry)
         if shown and entry.id == shown.id then row.pick:Show() else row.pick:Hide() end
         row:Show()
       else
@@ -1452,7 +1506,7 @@ end
 -- the slot's other rewards on the right.
 
 local BOARD_WIDTH = PANE_WIDTH
-local BOARD_HEIGHTS = { header = 30, item = 44, plain = 24 }
+local BOARD_HEIGHTS = { header = 30, item = 52, plain = 24 }
 
 local function buildAllPage(page)
   local out = {}
@@ -1473,6 +1527,7 @@ local function buildAllPage(page)
     row = CreateFrame("Button", nil, content)
     row:SetWidth(BOARD_WIDTH)
     row.band = stripe(row)
+    row.bar = rowBar(row, 48, BOARD_WIDTH - 60, 6, 5)
     row.pick = row:CreateTexture(nil, "BORDER")
     row.pick:SetAllPoints(row)
     fill(row.pick, 1, 0.82, 0, 0.16)
@@ -1551,6 +1606,7 @@ local function buildAllPage(page)
       row.left:ClearAllPoints()
       row.sub:ClearAllPoints()
       row.pick:Hide()
+      showBar(row.bar, line.entry)
       if kind == "header" then
         band = 0
         row.band:Hide()
@@ -1570,7 +1626,7 @@ local function buildAllPage(page)
         row.left:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
         row.left:SetText(tostring(line.text or ""))
         row.right:SetText(line.right or "")
-        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 7)
+        row.sub:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 48, 15)
         row.sub:SetPoint("RIGHT", row, "RIGHT", -12, 0)
         row.sub:SetText(line.sub or "")
       else
@@ -1615,6 +1671,7 @@ local function buildAllPage(page)
         row.label:SetText(nameOf(entry.item))
         row.level:SetText(entry.item.ilvl .. " (+" .. entry.delta .. ")")
         row.value:SetText(statusText(entry))
+        showBar(row.bar, entry)
         if chosen and entry.id == chosen.id then row.pick:Show() else row.pick:Hide() end
         row:Show()
       else
@@ -1966,15 +2023,16 @@ local function buildGuidePage(page)
 
   local _, y = headerAt(left, 0, "What the Statuses Mean")
   for index, spec in ipairs({
-    { "|cff40ff40Ready|r", "you can buy it now" },
-    { "|cff66c7ffQuest|r", "a quest reward" },
-    { "|cffff7358A percentage|r", "how much of the price you hold" },
-    { "|cffffd100Check|r", "affordable, required standing not known" },
+    { "|cff40ff40Ready|r", "you can buy it now", 1, BAR_COLOURS.ready },
+    { "|cff66c7ffQuest|r", "a quest reward", 1, BAR_COLOURS.quest },
+    { "|cffff7358A percentage|r", "how much of the price you hold", 0.5, BAR_COLOURS.mid },
+    { "|cffffd100Check|r", "affordable, required standing not known", 1, BAR_COLOURS.check },
     { "|cff808080Best|r", "nothing from PvP beats what you wear" },
   }) do
     local row = statRow(left, PANE_WIDTH, index, spec[1])
     row:SetPoint("TOPLEFT", left, "TOPLEFT", 0, -y - (index - 1) * STAT_ROW_HEIGHT)
     row.value:SetText(spec[2])
+    setBar(rowBar(row, 12, PANE_WIDTH - 24, 1, 3), spec[3], spec[4])
   end
   y = y + 5 * STAT_ROW_HEIGHT + SECTION_GAP
 
