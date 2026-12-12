@@ -88,20 +88,37 @@ A source that cannot be reached stops the run with an error, and the data file s
 file is the exception, as said above.
 
 AllTheThings and Wowhead stay in every run, as the check on what the tables and rules give. A difference is a
-warning: the run goes on, and the report lists it. A problem stops the run, and the data file stays as it is
-until a person has looked, so the weekly workflow commits nothing. These are problems:
+warning: the run goes on, and the report lists it. The report ends with what each of the two confirms:
 
-- A row of the client's cost table with an honor price that also asks for gold, another item or currency, a
-  rating, a standing or an achievement.
-- An honor price of `rules.go` that is no row of the cost table, or an honor price of the cost table that
-  `rules.go` has no line for.
+- AllTheThings: how many honor prices it records for the same item, how many vendors it names too, and for
+  each place it lists a battleground item, whether it writes the same standing and faction, none or another.
+  The standing and faction of a vendor's item are its own row's, with the battleground's faction of the
+  buyer's side where the row names none. What AllTheThings writes there is compared and never used in its
+  place.
+- Wowhead, with `-check`: the rank in its tooltip, and name, quality, levels, gold price, faction and standing,
+  for every item with a rank of its own and every item whose facts come from a hotfix row. The weekly workflow
+  runs with `-check`, which is about 130 requests more. When Wowhead does not answer for an item, the run goes
+  on and the report counts it.
+
+A problem stops the run, and the data file stays as it is until a person has looked, so the weekly workflow
+commits nothing. These are problems:
+
+- A row of the client's cost table that `honorCostRows` of `rules.go` lists and that changed: another price,
+  or more than honor and marks. No table says which item uses which cost row, so the prices have to be looked
+  at again, and the list in `rules.go` updated. A row that is new or gone is a warning.
+- An honor price of `rules.go` that an item needs and that is no row of the cost table.
 - An item the client flags as bought for honor that no price rule fits, such as an item of a new item level.
   A price AllTheThings records for it may be the old one, so it is not used.
+- An item of an honor vendor with no price at all.
+- An item that has an honor, mark or gold price in the data file being replaced and none in the new one. When
+  that is right, run once with `-allow-lost`.
 - An epic piece without its rare piece or its seal.
-- A battleground item that needs a standing and names no faction (the window would not ask for the standing),
-  or an item that names a vendor or a quest the data does not hold.
+- A battleground item that needs a standing and names no faction, or not its battleground's faction for each
+  side it is sold to (the window would ask for the wrong standing or none), or an item that names a vendor or
+  a quest the data does not hold.
 
-`go test` in `tools/builddata` checks the reader of the hotfix file.
+`go test` in `tools/builddata` checks the reader of the hotfix file and the reader of AllTheThings' vendor
+lines.
 
 To regenerate the file (Go 1.22 or later):
 
