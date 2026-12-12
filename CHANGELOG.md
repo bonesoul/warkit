@@ -22,8 +22,8 @@ tab: `Warkit/Changelog.lua` is written from this file by `tools/buildchangelog`.
 
 - Quest rewards know whether you already did the quest, as the game itself tells it. On the Paths tab a quest
   card says "Completed" in green, "In your quest log" in orange, or stays blue when you have not started it.
-  A reward whose quest you already completed shows "Quest done" in grey on every tab and is no longer counted
-  as a quest reward waiting for you, since a quest gives its reward only once.
+  A reward whose quest you already completed is shown as done, in green with "Quest done", on every tab and is
+  no longer counted as a quest reward waiting for you, since a quest gives its reward only once.
 
 ### Changed
 

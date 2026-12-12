@@ -561,12 +561,11 @@ end
 local BAR_COLOURS = {
   quest = { 0.2, 0.5, 0.85 }, ready = { 0.2, 0.7, 0.2 }, check = { 0.8, 0.68, 0.1 },
   low = { 0.8, 0.22, 0.15 }, mid = { 0.85, 0.5, 0.1 }, high = { 0.8, 0.7, 0.1 },
-  past = { 0.42, 0.42, 0.42 },
 }
 local function statusOf(entry)
   if not entry then return "Best", 0.5, 0.5, 0.5, 0, nil end
   local a = entry.a
-  if a.questDone then return "Quest done", 0.6, 0.6, 0.6, 1, BAR_COLOURS.past end
+  if a.questDone then return "Quest done", 0.3, 0.78, 0.3, 1, BAR_COLOURS.ready end
   if a.ready and entry.item.src == "quest" then return "Quest", 0.4, 0.78, 1, 1, BAR_COLOURS.quest end
   if a.ready then return "Ready", 0.25, 1, 0.25, 1, BAR_COLOURS.ready end
   if not a.need and a.unknown then return "Check", 1, 0.82, 0, 1, BAR_COLOURS.check end
@@ -1289,7 +1288,7 @@ local function showDetail(detail, entry)
   detail.source:SetText(tostring(a.source or ""))
   detail.price.value:SetText(tostring(a.cost))
   if a.questDone then
-    detail.need.value:SetText("|cff9a9a9ayou already completed its quest|r")
+    detail.need.value:SetText("|cff4dc74dnothing - you already completed its quest|r")
   elseif a.need then
     detail.need.value:SetText("|cffff6060" .. a.need .. (a.unknown and ", standing not known" or "") .. "|r")
   elseif a.unknown then
@@ -1301,7 +1300,7 @@ local function showDetail(detail, entry)
   end
   detail.bar:SetValue((a.ready or a.questDone) and 1 or a.progress)
   if a.questDone then
-    detail.bar:SetStatusBarColor(BAR_COLOURS.past[1], BAR_COLOURS.past[2], BAR_COLOURS.past[3])
+    detail.bar:SetStatusBarColor(0.2, 0.7, 0.2)
     detail.bar.text:SetText("Quest already completed")
   elseif a.ready then
     detail.bar:SetStatusBarColor(0.2, 0.7, 0.2)
@@ -2034,7 +2033,7 @@ local function buildGuidePage(page)
     { "|cff66c7ffQuest|r", "a quest reward", 1, BAR_COLOURS.quest },
     { "|cffff7358A percentage|r", "how much of the price you hold", 0.5, BAR_COLOURS.mid },
     { "|cffffd100Check|r", "affordable, required standing not known", 1, BAR_COLOURS.check },
-    { "|cff999999Quest done|r", "you already completed its quest", 1, BAR_COLOURS.past },
+    { "|cff4dc74dQuest done|r", "you already completed its quest", 1, BAR_COLOURS.ready },
     { "|cff808080Best|r", "nothing from PvP beats what you wear" },
   }) do
     local row = statRow(left, PANE_WIDTH, index, spec[1])
@@ -2709,7 +2708,7 @@ do
   -- The state of a reward as a whole, from its status on the other tabs.
   local function rewardState(entry)
     local a = entry.a
-    if a.questDone then return "todo" end
+    if a.questDone then return "done" end
     if a.ready then return entry.item.src == "quest" and "open" or "done" end
     if not a.need and a.unknown then return "open" end
     return (tonumber(a.progress) or 0) > 0 and "part" or "todo"
