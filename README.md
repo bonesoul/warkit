@@ -51,16 +51,18 @@ Any other script can read the file too: it is plain, flat Lua.
 ## Commands
 
 - `/warkit` prints a short summary: title, Honor Points, kills, battleground reputations, marks, gear and bags.
-- `/warkit show` opens the panel. The tabs on its right edge switch pages:
-  - **Gear**: honor, the four Marks of Honor, your PvP rank with its Rank Points bar, and every gear slot with
-    the status of its best PvP reward (Ready, Quest, the share of the price you hold, or Best when nothing beats
-    what you wear). Click a slot to see its reward on the card.
+- `/warkit show` opens the window. The tabs on its right edge switch pages:
+  - **Gear**: honor, the four Marks of Honor and your PvP rank on top; every gear slot with its best PvP reward
+    and that reward's status (Ready, Quest, the share of the price you hold, or Best when nothing beats what you
+    wear); the next upgrade with its price, what you still need and where it comes from; and the closest upgrade
+    of every slot. Click a slot or a reward to see it.
   - **All Gear**: the full list, slot by slot, of the PvP rewards your character can use that beat what is
-    equipped, each with its price and what you still need. Click a reward to see it on the card.
-  - **Reputation**: your standing with the four battleground factions, and your marks.
+    equipped, each with its price and what you still need, next to what you wear in that slot.
+  - **Honor & Rank**: your rank and Rank Points, the rewards of the next rank, and the ladder of all 14 ranks
+    with what each gives and how much of your gear needs it.
+  - **Reputation**: your standing with the four battleground factions, and how many rewards each standing opens.
   - **Guide**: what the statuses mean.
-  - The **Next Upgrade card** on the left shows the reward to go for first, with its price, what you still need
-    and where it comes from, plus the closest upgrade of every other slot.
+  - **Settings**: the minimap button, saving your data, and putting the window back in the middle.
 - `/warkit minimap` shows or hides the minimap button. Clicking the button opens the window; drag it to move it
   around the minimap.
 - `/warkit dump` saves now, without waiting for the next event.

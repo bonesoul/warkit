@@ -70,7 +70,7 @@ jobs:
         if: steps.meta.outputs.skip == 'false'
         run: |
           mkdir -p "dist/$ADDON"
-          cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" "$ADDON/Data.lua" "$ADDON/UI.lua" "$ADDON/icon.tga" "$ADDON/alliance_header.tga" "$ADDON/alliance_shield_mask.tga" README.md "dist/$ADDON/"
+          cp "$ADDON/$ADDON.toc" "$ADDON/$ADDON.lua" "$ADDON/Data.lua" "$ADDON/UI.lua" "$ADDON/icon.tga" "$ADDON/wood.tga" README.md "dist/$ADDON/"
           if [ -f LICENSE ]; then cp LICENSE "dist/$ADDON/"; fi
           (cd dist && zip -r "$ADDON-${{ steps.meta.outputs.version }}.zip" "$ADDON")
           unzip -l "${{ steps.meta.outputs.zip }}"
