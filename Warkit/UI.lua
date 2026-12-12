@@ -351,11 +351,13 @@ end
 -- Where an item comes from, as one short line.
 local function sourceOf(item, data, state)
   local where = item.bg and BG_NAMES[item.bg] or nil
+  -- Sold to both sides, an item has a vendor on each: the character's own.
+  local npc = item.npcs and (item.npcs[state and state.side or ""] or item.npcs.H) or item.npc
   if item.src == "quest" then
     local quest = questOf(item, data, state)
     return "Quest: " .. (quest and quest.name or tostring(item.quest)) .. (where and (" (" .. where .. ")") or "")
   elseif item.src == "rep" then
-    local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
+    local vendor = npc and type(data.vendors) == "table" and data.vendors[npc] or nil
     local name = vendor and vendor.name or nil
     return (name and ("Sold by " .. name) or "Battleground vendor") .. (where and (" (" .. where .. ")") or "")
   elseif item.src == "upgrade" then
@@ -363,7 +365,7 @@ local function sourceOf(item, data, state)
   elseif item.src == "chest" then
     return "Gurubashi Arena: Arena Treasure Chest"
   end
-  local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
+  local vendor = npc and type(data.vendors) == "table" and data.vendors[npc] or nil
   return vendor and vendor.name and ("Sold by " .. vendor.name) or "Honor vendor"
 end
 
@@ -436,7 +438,8 @@ local function assess(item, data, state)
       blocked = true
     end
   end
-  local faction, standing = item.faction, item.standing
+  -- Sold to both sides, an item needs standing with the character's own faction.
+  local faction, standing = item.factions and item.factions[state.side or ""] or item.faction, item.standing
   -- A quest gives its reward once: when it is already completed, the reward
   -- can no longer be had from it.
   local questDone = false
@@ -2139,7 +2142,7 @@ do
 
     local quest, questID
     if item.src == "quest" then quest, questID = questOf(item, data, state) end
-    local faction, standing = item.faction, item.standing
+    local faction, standing = item.factions and item.factions[state.side or ""] or item.faction, item.standing
     if quest and not standing then faction, standing = quest.faction, quest.standing end
     if faction and standing then
       local have = standingWith(state, faction)
@@ -2247,7 +2250,9 @@ do
       })
     elseif item.src == "rep" or (item.npc and type(data.vendors) == "table" and data.vendors[item.npc]) then
       -- A battleground vendor, or the honor hall vendor that sells it for gold.
-      local vendor = item.npc and type(data.vendors) == "table" and data.vendors[item.npc] or nil
+      -- Sold to both sides, an item has a vendor on each: the character's own.
+      local npc = item.npcs and (item.npcs[state.side or ""] or item.npcs.H) or item.npc
+      local vendor = npc and type(data.vendors) == "table" and data.vendors[npc] or nil
       local place = vendor and placeName(vendor.map) or where
       local zone = place
       local spot, coords
