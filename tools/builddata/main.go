@@ -2,11 +2,12 @@
 // WoW Forever with its source, cost and requirements.
 //
 // Sources, read on every run (no game client is downloaded):
-//   - AllTheThings (MIT), .contrib/.db/forever: the battleground quests with
-//     their rewards. Also the vendor items no client table lists, with their
-//     battleground, and the side of an item where the client tables say
-//     nothing. For everything else it is the check: each difference from the
-//     tables, and from the honor prices of rules.go, is reported.
+//   - AllTheThings (MIT), .contrib/.db/forever: the honor and mark prices,
+//     the PvP vendors, the battleground quests with their rewards, and the
+//     chest and the quest of the Gurubashi Arena. Also the vendor items no
+//     client table lists, with their battleground, and the side of an item
+//     where the client tables say nothing. For what a client table says too
+//     it is the check: each difference is reported.
 //   - wago.tools, product wowf, newest build: the client tables as CSV.
 //     ItemSparse, Item and ItemExtendedCost for item facts, gold prices,
 //     required standings and to check each cost against the client's own cost
@@ -24,13 +25,17 @@
 //     an older row.
 //   - Wowhead's WoW Forever item feed (wowhead.go): the facts of items that
 //     have no row in either, or in the table when the hotfix file cannot be
-//     read. With -check, also the PvP rank in each tooltip, to compare with
-//     the client's.
-//   - rules.go: the few hand-kept facts no source has in a form that can be
-//     read (who the PvP vendors are and what kind of item each sells, what an
-//     honor vendor item costs by quality, item level and slot, rewards of the
-//     Gurubashi Arena, the tabard quests), and which items each rank reward
-//     of the client's table stands for.
+//     read, and the quest that gives a battle tabard. With -check, also the
+//     PvP rank in each tooltip and the facts of the items asked about, to
+//     compare with the client's.
+//   - rules.go: how the sources are read (which AllTheThings files, the ids
+//     of marks and factions, the words that tell a vendor's kind and a seal's
+//     slot), and which items each rank reward of the client's table stands
+//     for. It holds no price, vendor or reward.
+//
+// No item stops a run: an item the builder cannot vouch for is left out of
+// the data file and reported, and a later run that can vouch for it writes it
+// again. Only a whole source that cannot be reached ends a run.
 //
 // Usage: go run . [-out path] [-cache dir] [-report] [-check]
 package main
@@ -793,24 +798,24 @@ func run(out string, report bool) error {
 	// hotfix file, or for an item neither has a row for, what Wowhead says.
 	// When Wowhead does not know it either, nothing says what the item is:
 	// ok is false, and the item is left out.
-	factsOf := func(id int) (facts row, ok bool, err error) {
+	factsOf := func(id int) (facts row, ok bool) {
 		if facts, ok = sparse[id]; ok {
-			return facts, true, nil
+			return facts, true
 		}
 		if unanswered[id] {
-			return nil, false, nil
+			return nil, false
 		}
 		found, err := web.item(id)
 		if err != nil {
 			unanswered[id] = true
 			warn("item %d has no row in the client table, and Wowhead gave no answer for it (%v): it is not built in this run", id, err)
-			return nil, false, nil
+			return nil, false
 		}
 		if !found.Found {
-			return nil, false, nil
+			return nil, false
 		}
 		missing[id] = true
-		return found.row(), true, nil
+		return found.row(), true
 	}
 	// newItem makes an item from its facts.
 	newItem := func(id int, facts row, side, bg string) *item {
@@ -869,20 +874,17 @@ func run(out string, report bool) error {
 		return err
 	}
 	listedBy := map[int]string{} // item -> the client table that lists it
-	addListed := func(id int, source, bg, by string) error {
+	addListed := func(id int, source, bg, by string) {
 		if items[id] != nil || skipItems[id] != "" || dropped[id] {
-			return nil
+			return
 		}
-		facts, known, err := factsOf(id)
-		if err != nil {
-			return err
-		}
+		facts, known := factsOf(id)
 		if !known {
 			if !unanswered[id] {
 				warn("item %d is listed by the client's %s but has no facts in the client table or on Wowhead; left out", id, by)
 			}
 			dropped[id] = true
-			return nil
+			return
 		}
 		it := newItem(id, facts, "", bg)
 		it.Source = source
@@ -890,7 +892,6 @@ func run(out string, report bool) error {
 			it.Gold = facts.num("BuyPrice")
 		}
 		items[id], listedBy[id] = it, by
-		return nil
 	}
 	hall := map[int]bool{}
 	for _, v := range pvpVendors {
@@ -911,9 +912,7 @@ func run(out string, report bool) error {
 		}{{"rare", pair.Rare}, {"epic", pair.Epic}} {
 			var classes []string
 			for _, id := range part.Members {
-				if err := addListed(id, "honor", "", "ItemSet table"); err != nil {
-					return err
-				}
+				addListed(id, "honor", "", "ItemSet table")
 				if it := items[id]; it != nil {
 					groupOf[id] = &seen{ID: id, Group: pair.Key, Grade: part.Grade}
 					if classes == nil && len(it.Classes) > 0 {
@@ -933,9 +932,7 @@ func run(out string, report bool) error {
 	// client's item table has them by name.
 	loose := loosePieces(pairs, every, words, sparse, base, hall)
 	for _, id := range sortedInts(loose) {
-		if err := addListed(id, "honor", "", "item table, by the name of its set"); err != nil {
-			return err
-		}
+		addListed(id, "honor", "", "item table, by the name of its set")
 		if items[id] != nil {
 			groupOf[id] = loose[id]
 		}
@@ -946,9 +943,7 @@ func run(out string, report bool) error {
 			source = "rep"
 		}
 		for _, id := range sortedInts(stock[v.ID]) {
-			if err := addListed(id, source, v.BG, "vendor tables"); err != nil {
-				return err
-			}
+			addListed(id, source, v.BG, "vendor tables")
 		}
 	}
 	// Gear that needs standing with a battleground's faction and has a gold
@@ -968,9 +963,7 @@ func run(out string, report bool) error {
 		if bg == "" || r.num("BuyPrice") <= 0 || r.num("InventoryType") <= 0 || (quality != 3 && quality != 4) {
 			continue
 		}
-		if err := addListed(id, "rep", bg, "item table, by the faction it needs"); err != nil {
-			return err
-		}
+		addListed(id, "rep", bg, "item table, by the faction it needs")
 	}
 	// Battleground items that come in a form for each side (twinSides).
 	factionNames, err := clientFactionNames(build)
@@ -980,9 +973,7 @@ func run(out string, report bool) error {
 	twins := twinSides(sparse, stock, factionNames)
 	twinsByWords := twinSides(sparse, stock, nil) // without the factions' names, to see what those decide
 	for _, id := range sortedInts(twins) {
-		if err := addListed(id, "rep", twins[id].BG, "item table, by its other side's twin"); err != nil {
-			return err
-		}
+		addListed(id, "rep", twins[id].BG, "item table, by its other side's twin")
 	}
 
 	attSeen := map[int]bool{}   // items AllTheThings lists
@@ -992,10 +983,7 @@ func run(out string, report bool) error {
 		if skipItems[s.ID] != "" || dropped[s.ID] {
 			continue
 		}
-		facts, known, err := factsOf(s.ID)
-		if err != nil {
-			return err
-		}
+		facts, known := factsOf(s.ID)
 		if !known {
 			if !unanswered[s.ID] {
 				warn("item %d %q is in AllTheThings but not in the client table or on Wowhead; left out", s.ID, s.Name)
@@ -1040,6 +1028,9 @@ func run(out string, report bool) error {
 			}
 			if s.Group != "" {
 				attGroup[s.ID] = s
+			}
+			if s.Cost != nil && s.Cost.Other {
+				skip(s.ID, "the price AllTheThings records for it has a part that is neither honor nor a mark of honor")
 			}
 			if !s.Cost.empty() {
 				it.Honor, it.Marks = s.Cost.Honor, s.Cost.Marks
@@ -1147,9 +1138,7 @@ func run(out string, report bool) error {
 			items[id] = it
 			fromWowheadQuest++
 		case found.Found && found.Vendor != 0:
-			if err := addListed(id, "rep", bg, "item table, by the faction it needs, and Wowhead names its vendor"); err != nil {
-				return err
-			}
+			addListed(id, "rep", bg, "item table, by the faction it needs, and Wowhead names its vendor")
 		default:
 			warn("item %d %q needs standing with a faction of battleground %q; no client table and not AllTheThings lists it, and Wowhead names no quest or vendor for it: left out",
 				id, r["Display_lang"], bg)
@@ -1173,9 +1162,8 @@ func run(out string, report bool) error {
 	}
 
 	// Which vendor sells an item, and to which side: the client tables are
-	// asked first, then the rules of rules.go. AllTheThings' word stands where
-	// neither says anything, and is compared where they do: each difference
-	// is reported.
+	// asked first (derive.go). AllTheThings' word stands where they say
+	// nothing, and is compared where they do: each difference is reported.
 	factionSide, err := clientFactionSides(build)
 	if err != nil {
 		return err
@@ -1481,18 +1469,18 @@ func run(out string, report bool) error {
 	var silent []int
 	var silentWhy error
 	ranked, rankSame, rankOther, rankUnknown := 0, 0, 0, 0
-	rankOf := func(it *item, rank int) (int, error) {
+	rankOf := func(it *item, rank int) int {
 		ranked++
 		if rank == 0 {
 			warn("item %d %q: no rank reward of the client's table stands for it", it.ID, it.Name)
 		}
 		if !checkRanks {
-			return rank, nil
+			return rank
 		}
 		found, err := web.item(it.ID)
 		if err != nil {
 			silent, silentWhy = append(silent, it.ID), err
-			return rank, nil
+			return rank
 		}
 		switch {
 		case !found.Found:
@@ -1504,7 +1492,7 @@ func run(out string, report bool) error {
 		default:
 			rankSame++
 		}
-		return rank, nil
+		return rank
 	}
 
 	// Seals: the slot each one upgrades, and its rank.
@@ -1516,10 +1504,7 @@ func run(out string, report bool) error {
 		}
 		for _, w := range sealSlots {
 			if strings.Contains(it.Name, w.Word) {
-				rank, err := rankOf(it, ranks.Seal[w.Inv])
-				if err != nil {
-					return err
-				}
+				rank := rankOf(it, ranks.Seal[w.Inv])
 				it.Source, it.Slot, it.Rank = "seal", w.Inv, rank
 				it.Side = "" // listed once, under one side's header, but sold to both
 				seals[w.Inv] = it
@@ -1714,10 +1699,7 @@ func run(out string, report bool) error {
 	for _, id := range sortedItems(items) {
 		it := items[id]
 		if it.Source == "honor" && it.Rank == 0 && groupOf[id] == nil {
-			rank, err := rankOf(it, clientRank(it))
-			if err != nil {
-				return err
-			}
+			rank := rankOf(it, clientRank(it))
 			it.Rank = rank
 		}
 		if it.Honor != 0 || len(it.Marks) != 0 {
@@ -1818,8 +1800,8 @@ func run(out string, report bool) error {
 		}
 	}
 
-	// Who the vendors are: rules.go says it, since the client has no row for
-	// them. Where they stand comes from the client's vendor tables;
+	// Who the vendors are: AllTheThings says it, since the client has no row
+	// for them. Where they stand comes from the client's vendor tables;
 	// AllTheThings is compared, and used for a vendor the tables do not place.
 	spots, err := clientSpots(build)
 	if err != nil {
