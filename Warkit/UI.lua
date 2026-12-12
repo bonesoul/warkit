@@ -1339,7 +1339,7 @@ local function buildHomePage(page)
     row.label:SetText(BG_NAMES[key] or key)
     row.tip = BG_NAMES[key] or key
     row:SetScript("OnClick", function()
-      paths.ground, paths.rank = key, nil
+      paths.ground, paths.rank, paths.extra = key, nil, nil
       selectTab("paths")
     end)
     out.factions[index] = row
@@ -1852,8 +1852,14 @@ refresh = function()
 
   local summary = { ready = 0, quests = 0 }
   for _, entry in ipairs(nextList) do
-    if entry.order == 1 then summary.ready = summary.ready + 1 end
     if entry.order == 2 then summary.quests = summary.quests + 1 end
+  end
+  -- Ready to buy: every reward that is, the list of the Paths tab, less the
+  -- ones the player is not interested in.
+  local listed, ready = pcall(paths.readyOf, state, slots)
+  summary.readyList = listed and type(ready) == "table" and ready or {}
+  for _, entry in ipairs(summary.readyList) do
+    if not entry.a.skipped then summary.ready = summary.ready + 1 end
   end
   summary.earned, summary.needed = rankPoints()
 
@@ -2038,9 +2044,9 @@ local function setLayer()
 end
 
 -- Paths page ----------------------------------------------------------------
--- The gear slots, the battlegrounds and the ranks on the left, as rows or as a
--- grid of icons. On the right the chosen one as a tree: what is worn (or the
--- battleground, or the rank) on top, one column per reward under it, and under
+-- What is ready to buy, the gear slots, the battlegrounds with the Gurubashi
+-- Arena and the ranks on the left, as rows or as a grid of icons. On the right
+-- the chosen one as a tree: what is worn (or the battleground, or the rank) on top, one column per reward under it, and under
 -- each reward the steps that lead to it, top to bottom. A card and the line
 -- into it are green when the step is done, orange when it is started, blue for
 -- a quest and grey when it is still to do; the step to take now has a white
@@ -2076,6 +2082,7 @@ do
     ZOOM_MIN = 0.5, ZOOM_MAX = 3, ZOOM_WIDTH = 100, STORY_HEIGHT = 22,
     NEXT = { 1, 1, 1 },
     BAG_ICON = "Interface\\Icons\\INV_Misc_Bag_10",
+    ARENA_ICON = "Interface\\Icons\\INV_Box_01",
     COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01",
   }
 
@@ -2225,7 +2232,7 @@ do
     for _, step in ipairs(steps) do
       if step.state ~= "done" then ready = false end
     end
-    local where = item.bg and BG_NAMES[item.bg] or nil
+    local where = item.bg and BG_NAMES[item.bg] or item.arena and "Gurubashi Arena" or nil
     if item.src == "quest" then
       -- The game tells whether the quest is completed or in the quest log.
       local at = questState(questID)
@@ -2337,11 +2344,23 @@ do
   end
 
   -- The gear of a battleground this character can use: what its vendor sells
-  -- and what its quests give, in the order of the slots, as a list of
+  -- and what its quests give, in the order of the slots (paths.usableOf), as a list of
   -- { id, item, a, slot, worn }. A vendor sells the same piece for several level
   -- ranges: only the best one the character can use is listed. Ammunition and
   -- quivers are left out: only what goes in a gear slot, and tabards.
   function paths.gearOf(key, state)
+    return paths.usableOf(function(item) return item.bg == key and (item.src == "rep" or item.src == "quest") end, state)
+  end
+
+  -- The rewards of the Gurubashi Arena this character can use: what its
+  -- treasure chest holds and what its quest gives. They belong to no
+  -- battleground and to no rank. The same kind of list as paths.gearOf.
+  function paths.arenaOf(state)
+    return paths.usableOf(function(item) return item.arena == true or item.src == "chest" end, state)
+  end
+
+  -- The gear this character can use among the items `wanted` says yes to.
+  function paths.usableOf(wanted, state)
     local list = {}
     local data = WarkitData
     if type(data) ~= "table" or type(data.items) ~= "table" then return list end
@@ -2351,8 +2370,7 @@ do
     end
     local best = {}
     for id, item in pairs(data.items) do
-      if type(item) == "table" and item.bg == key and (item.src == "rep" or item.src == "quest") and item.ilvl
-        and (SLOT_BY_INV[item.inv or 0] or item.inv == 19) then
+      if type(item) == "table" and item.ilvl and (SLOT_BY_INV[item.inv or 0] or item.inv == 19) and wanted(item) then
         local ok, show = pcall(usable, item, id, state)
         if ok and show then
           local name = tostring(item.name) .. ":" .. tostring(item.inv)
@@ -2369,6 +2387,53 @@ do
       a.skipped = skipped(id)
       list[#list + 1] = { id = id, item = item, a = a, slot = SLOT_BY_INV[item.inv], worn = worn[id] == true }
     end
+    table.sort(list, function(x, y)
+      local first, second = x.slot and x.slot.index or 99, y.slot and y.slot.index or 99
+      if first ~= second then return first < second end
+      if x.item.ilvl ~= y.item.ilvl then return x.item.ilvl > y.item.ilvl end
+      return x.id < y.id
+    end)
+    return list
+  end
+
+  -- What the character can buy right now: the rank, the standing, the honor,
+  -- the marks and the gold are all there. Gear is listed only when it beats
+  -- what is worn in its slot; a tabard, a mount or a battle standard when the
+  -- character does not have it yet. Of a piece sold for several level ranges
+  -- only the best one. Quest rewards and chest finds are not bought, so they
+  -- are not here. slots is what buildSlots made. A list of
+  -- { id, item, a, slot, delta }, in the order of the slots.
+  function paths.readyOf(state, slots)
+    local list = {}
+    local data = WarkitData
+    if type(data) ~= "table" or type(data.items) ~= "table" then return list end
+    local worst = {}
+    for index, s in ipairs(slots or {}) do worst[index] = s.worst end
+    local worn = {}
+    for _, piece in pairs(state.equipped) do
+      if piece.id then worn[piece.id] = true end
+    end
+    local best = {}
+    for id, item in pairs(data.items) do
+      local slot = type(item) == "table" and SLOT_BY_INV[item.inv or -1] or nil
+      if type(item) == "table" and item.ilvl and item.src ~= "seal" and item.src ~= "quest" and item.src ~= "chest"
+        and (slot or item.inv == 19 or item.inv == 0) and not worn[id] then
+        local above = slot and (item.ilvl - (worst[slot.index] or 0)) or nil
+        local ok, show = pcall(usable, item, id, state)
+        if ok and show and (not above or above > 0) then
+          local assessed, a = pcall(assess, item, data, state)
+          if assessed and type(a) == "table" and a.ready and not owned(id) then
+            a.skipped = skipped(id)
+            local name = tostring(item.name) .. ":" .. tostring(item.inv)
+            local other = best[name]
+            if not other or item.ilvl > other.item.ilvl or (item.ilvl == other.item.ilvl and id < other.id) then
+              best[name] = { id = id, item = item, a = a, slot = slot, delta = above }
+            end
+          end
+        end
+      end
+    end
+    for _, entry in pairs(best) do list[#list + 1] = entry end
     table.sort(list, function(x, y)
       local first, second = x.slot and x.slot.index or 99, y.slot and y.slot.index or 99
       if first ~= second then return first < second end
@@ -2446,12 +2511,14 @@ do
   function paths.build(page)
     local out = {}
     -- What is shown on the right is kept in the table, so it outlives a resize
-    -- of the window: paths.rank is the rank clicked, else paths.ground the
-    -- battleground clicked, else paths.chosen the place in SLOTS of the slot
-    -- clicked; with none of them it follows the next upgrade.
+    -- of the window: paths.extra is "ready" or "arena" when one of those two
+    -- lists was clicked, else paths.rank is the rank clicked, else paths.ground
+    -- the battleground clicked, else paths.chosen the place in SLOTS of the
+    -- slot clicked; with none of them it follows the next upgrade.
 
     -- The list ------------------------------------------------------------
-    -- Three sections: the gear slots, the battlegrounds and the ranks. A click
+    -- Four sections: what is ready to buy, the gear slots, the battlegrounds
+    -- with the Gurubashi Arena, and the ranks. A click
     -- on a section's title folds it. Every entry exists twice: as a row with a
     -- label, and as a cell of the icon grid; the view chosen is shown.
     local listScroll = scrollPane(page, "WarkitPathList" .. ui.suffix)
@@ -2598,25 +2665,37 @@ do
       if spec.done then cell.tick:Show() else cell.tick:Hide() end
     end
 
-    local slotEntries, groundEntries, rankEntries = {}, {}, {}
-    local section = addSection("slots", "Gear Slots")
+    -- extras holds the two lists that are no slot, battleground or rank: what
+    -- is ready to buy, and the Gurubashi Arena. Their entries and the functions
+    -- that draw them are kept in this one table, to spare local names.
+    local slotEntries, groundEntries, rankEntries, extras = {}, {}, {}, {}
+    local section = addSection("buy", "Buy Now")
+    extras.ready = addEntry(section, "Ready to buy", "Ready", false, function()
+      paths.extra, paths.rank, paths.ground = "ready", nil, nil
+      pcall(refresh)
+    end)
+    section = addSection("slots", "Gear Slots")
     for index, slot in ipairs(SLOTS) do
       slotEntries[index] = addEntry(section, slot.label, slot.label, false, function()
-        paths.chosen, paths.rank, paths.ground = index, nil, nil
+        paths.chosen, paths.rank, paths.ground, paths.extra = index, nil, nil, nil
         pcall(refresh)
       end)
     end
-    section = addSection("grounds", "Battlegrounds")
+    section = addSection("grounds", "Battlegrounds & Arena")
     for _, key in ipairs(MARK_ORDER) do
       groundEntries[key] = addEntry(section, BG_NAMES[key] or key, key, false, function()
-        paths.ground, paths.rank = key, nil
+        paths.ground, paths.rank, paths.extra = key, nil, nil
         pcall(refresh)
       end)
     end
+    extras.arena = addEntry(section, "Gurubashi Arena", "Arena", false, function()
+      paths.extra, paths.rank, paths.ground = "arena", nil, nil
+      pcall(refresh)
+    end)
     section = addSection("ranks", "Ranks & Rewards")
     for rank = 1, MAX_RANK do
       rankEntries[rank] = addEntry(section, tostring(rank), tostring(rank), true, function()
-        paths.rank, paths.ground = rank, nil
+        paths.rank, paths.ground, paths.extra = rank, nil, nil
         pcall(refresh)
       end)
     end
@@ -2906,12 +2985,12 @@ do
         pcall(paths.pin, self.pin)
       elseif self.ground then
         -- A standing step: the tree of that battleground.
-        paths.ground, paths.rank = self.ground, nil
+        paths.ground, paths.rank, paths.extra = self.ground, nil, nil
         rewind()
         pcall(refresh)
       elseif self.rank then
         -- A rank step: the tree of that rank.
-        paths.rank, paths.ground = self.rank, nil
+        paths.rank, paths.ground, paths.extra = self.rank, nil, nil
         rewind()
         pcall(refresh)
       elseif self.tab then
@@ -3391,6 +3470,47 @@ do
       }, interestedFirst(columns), "Nothing is listed for this rank.", nil, tale)
     end
 
+    -- The tree of what can be bought right now: "Ready to buy" on top, then
+    -- every such reward with its steps. list is from paths.readyOf.
+    function extras.drawReady(list, state, data)
+      local columns = {}
+      local count = 0
+      for _, entry in ipairs(list) do
+        columns[#columns + 1] = rewardColumn(entry, paths.leadOf(entry), data, state, nil, nil, tonumber(entry.delta))
+        if not entry.a.skipped then count = count + 1 end
+      end
+      title.text:SetText("Ready to Buy")
+      draw({
+        title = "|cfff2ede6Ready to buy|r", icon = K.BAG_ICON,
+        sub = sub(amountOf(count, "reward", "rewards"), "you have all they need"),
+        state = count > 0 and "done" or "todo",
+        tip = "Ready to buy",
+        tipMore = "What your character can use and can buy right now: you have the rank, the standing, the honor, "
+          .. "the marks and the gold. Gear is here only when it beats what you wear.",
+      }, interestedFirst(columns), "Nothing is ready to buy yet.", nil,
+        count > 0 and (amountOf(count, "reward", "rewards") .. " you can buy right now.") or "")
+    end
+
+    -- The tree of the Gurubashi Arena: the arena on top, then what its
+    -- treasure chest holds and its quest gives. gear is from paths.arenaOf.
+    function extras.drawArena(gear, state, data)
+      local columns = {}
+      for _, entry in ipairs(gear) do
+        columns[#columns + 1] = gearColumn(entry, data, state)
+      end
+      local had = hadOf(columns)
+      title.text:SetText("Gurubashi Arena Rewards")
+      draw({
+        title = "|cfff2ede6Gurubashi Arena|r", icon = K.ARENA_ICON,
+        sub = sub("Stranglethorn Vale", "treasure chest and quest"),
+        tip = "Gurubashi Arena",
+        tipMore = "The arena in Stranglethorn Vale. Its treasure chest comes every three hours, and whoever opens it "
+          .. "has the bag inside. These rewards need no rank, no honor and no standing.",
+      }, interestedFirst(columns), "The arena has no gear your character can use.", nil,
+        amountOf(#columns, "piece", "pieces") .. " your character can use"
+          .. (had > 0 and (", " .. had .. " of them yours already") or "") .. ".")
+    end
+
     local shown
     out.refresh = function(state, slots, nextList, summary)
       -- Rank Points in total, for the bars of the ranks.
@@ -3399,8 +3519,9 @@ do
       local earned = summary and tonumber(summary.earned) or nil
       state.rankPoints = state.rank and base and earned and (base + earned) or nil
 
-      local rank = tonumber(paths.rank)
-      local ground = not rank and BG_NAMES[paths.ground or ""] and paths.ground or nil
+      local extra = (paths.extra == "ready" or paths.extra == "arena") and paths.extra or nil
+      local rank = not extra and tonumber(paths.rank) or nil
+      local ground = not extra and not rank and BG_NAMES[paths.ground or ""] and paths.ground or nil
       local chosen = paths.chosen
       if not rank and not ground and not chosen then
         -- The slot of the reward picked on another tab, else of the next upgrade.
@@ -3426,7 +3547,7 @@ do
         showEntry(entry, {
           icon = texture, value = statusText(first), share = part, colour = colour,
           note = first and (statusText(first) .. "  " .. nameOf(first.item)) or "Nothing from PvP beats what you wear.",
-          picked = not rank and not ground and index == chosen, done = s ~= nil and first == nil,
+          picked = not extra and not rank and not ground and index == chosen, done = s ~= nil and first == nil,
         })
       end
       -- The battlegrounds: how many pieces each has for the character, and a
@@ -3443,6 +3564,20 @@ do
           share = part or 0, colour = shade(part or 0), picked = key == ground, done = standing ~= nil and standing >= 8,
         })
       end
+      -- The Gurubashi Arena: how many pieces it has for the character.
+      local made, arena = pcall(paths.arenaOf, state)
+      arena = made and type(arena) == "table" and arena or {}
+      showEntry(extras.arena, {
+        icon = K.ARENA_ICON, value = #arena > 0 and ("|cffa89c88" .. amountOf(#arena, "item", "items") .. "|r") or "",
+        note = amountOf(#arena, "item", "items"), picked = extra == "arena",
+      })
+      -- Ready to buy: how many rewards, in green when there is one.
+      local buyable = summary and tonumber(summary.ready) or 0
+      showEntry(extras.ready, {
+        icon = K.BAG_ICON, value = buyable > 0 and ("|cff40ff40" .. amountOf(buyable, "item", "items") .. "|r") or "",
+        note = buyable > 0 and (amountOf(buyable, "reward", "rewards") .. " you can buy right now.") or "Nothing is ready to buy yet.",
+        share = buyable > 0 and 1 or nil, colour = BAR_COLOURS.ready, picked = extra == "ready",
+      })
       -- The ranks: a tick on each one reached.
       local counts = gearByRank(state)
       local mine = tonumber(state.rank) or 0
@@ -3459,14 +3594,18 @@ do
         })
       end
 
-      if rank then
+      if extra == "ready" then
+        extras.drawReady(summary and summary.readyList or {}, state, WarkitData)
+      elseif extra == "arena" then
+        extras.drawArena(arena, state, WarkitData)
+      elseif rank then
         drawRank(math.max(1, math.min(MAX_RANK, rank)), state, WarkitData)
       elseif ground then
         drawGround(ground, grounds[ground], state, WarkitData)
       else
         drawSlot(slots and slots[chosen] or nil, SLOTS[chosen], state, WarkitData)
       end
-      local key = rank and ("rank" .. rank) or ground and ("ground" .. ground) or ("slot" .. chosen)
+      local key = extra or rank and ("rank" .. rank) or ground and ("ground" .. ground) or ("slot" .. chosen)
       if shown ~= key then
         shown = key
         rewind()
