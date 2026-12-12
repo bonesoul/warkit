@@ -6,7 +6,7 @@
 ## SavedVariables: WarkitDB, WarkitSettings
 ## IconTexture: Interface\AddOns\Warkit\icon
 ## AddonCompartmentFunc: Warkit_OnAddonCompartmentClick
-## X-Curse-Project-ID: 1868474
+## X-Curse-Project-ID: 1868602
 
 Data.lua
 Warkit.lua
