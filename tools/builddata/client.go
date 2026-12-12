@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -113,7 +114,8 @@ func clientSourced(build string) (map[int]bool, error) {
 // area (SpellCastingRequirements, AreaGroupMember), and a few such areas are
 // a battleground (bgAreas). An item is in the result only when every area
 // requirement of its spells is one single battleground: a spell allowed in a
-// list of areas says nothing, even when the battlegrounds are among them.
+// list of areas says nothing, even when the battlegrounds are among them, and
+// so do spells that require different areas.
 func clientSpellAreas(build string) (map[int]string, error) {
 	uses, err := table(build, "ItemXItemEffect")
 	if err != nil {
@@ -135,10 +137,10 @@ func clientSpellAreas(build string) (map[int]string, error) {
 	for _, r := range members {
 		areas[r.num("AreaGroupID")] = append(areas[r.num("AreaGroupID")], r.num("AreaID"))
 	}
-	groupOf := map[int]int{} // spell -> the area group it requires
+	groupsOf := map[int][]int{} // spell -> the area groups it requires (one, as a rule)
 	for _, r := range needs {
-		if group := r.num("RequiredAreasID"); group != 0 {
-			groupOf[r.num("SpellID")] = group
+		if group, spell := r.num("RequiredAreasID"), r.num("SpellID"); group != 0 && !slices.Contains(groupsOf[spell], group) {
+			groupsOf[spell] = append(groupsOf[spell], group)
 		}
 	}
 	spellOf := map[int]int{} // item effect -> spell
@@ -147,19 +149,17 @@ func clientSpellAreas(build string) (map[int]string, error) {
 	}
 	found := map[int]map[string]bool{} // item -> what its spells' areas say
 	for _, r := range uses {
-		group := groupOf[spellOf[r.num("ItemEffectID")]]
-		if group == 0 {
-			continue
+		for _, group := range groupsOf[spellOf[r.num("ItemEffectID")]] {
+			bg := ""
+			if list := areas[group]; len(list) == 1 {
+				bg = bgAreas[list[0]]
+			}
+			id := r.num("ItemID")
+			if found[id] == nil {
+				found[id] = map[string]bool{}
+			}
+			found[id][bg] = true
 		}
-		bg := ""
-		if list := areas[group]; len(list) == 1 {
-			bg = bgAreas[list[0]]
-		}
-		id := r.num("ItemID")
-		if found[id] == nil {
-			found[id] = map[string]bool{}
-		}
-		found[id][bg] = true
 	}
 	out := map[int]string{}
 	for id, said := range found {
