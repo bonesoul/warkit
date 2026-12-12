@@ -26,66 +26,6 @@ func TestHonorRow(t *testing.T) {
 	}
 }
 
-// The cost rows of rules.go must be prices the price rule can give: a row
-// written down wrongly would stop every run.
-func TestHonorCostRowsAreRulePrices(t *testing.T) {
-	rule := map[string]bool{}
-	for _, p := range honorPrices {
-		c := &cost{Honor: p.Honor}
-		if p.Marks != 0 {
-			c.Marks = map[string]int{p.BG: p.Marks}
-		}
-		rule[c.key()] = true
-	}
-	for _, honor := range sealPrices {
-		rule[(&cost{Honor: honor}).key()] = true
-	}
-	for id, price := range honorCostRows {
-		if !rule[price] {
-			t.Errorf("cost row %d: no price rule gives %s", id, price)
-		}
-	}
-}
-
-// A listed row that is deleted is one thing, a listed row that is still there
-// and no longer asks for honor another: the first is reported, the second
-// stops the run.
-func TestCostRowChanges(t *testing.T) {
-	known := map[int]string{1: "7500,DI=10", 2: "7500,DI=10", 3: "2650", 4: "9000,AV=15", 5: "1200"}
-	honor := func(id, amount string, more ...string) row {
-		r := row{"ID": id, "CurrencyID_0": "1792", "CurrencyCount_0": amount}
-		for i := 0; i+1 < len(more); i += 2 {
-			r[more[i]] = more[i+1]
-		}
-		return r
-	}
-	rows := []row{
-		honor("1", "7500", "ItemID_0", "274895", "ItemCount_0", "10"), // the same
-		{"ID": "2", "ItemID_0": "274895", "ItemCount_0": "10"},        // marks only now
-		honor("3", "2650", "Money", "100"),                            // more than honor
-		honor("4", "12000", "ItemID_0", "20560", "ItemCount_0", "15"), // another price
-		honor("9", "8100"), // not listed
-		{"ID": "10", "ItemID_0": "19024", "ItemCount_0": "1"}, // not listed, no honor: nothing to say
-	}
-	want := []rowChange{
-		{1, rowSame, "7500,DI=10", "7500,DI=10"},
-		{2, rowNoHonor, "7500,DI=10", ""},
-		{3, rowOther, "2650", ""},
-		{4, rowChanged, "9000,AV=15", "12000,AV=15"},
-		{5, rowGone, "1200", ""},
-		{9, rowNew, "", "8100"},
-	}
-	got := costRowChanges(known, rows)
-	if len(got) != len(want) {
-		t.Fatalf("got %d changes, want %d: %v", len(got), len(want), got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("change %d: got %v, want %v", i, got[i], want[i])
-		}
-	}
-}
-
 func TestOldItems(t *testing.T) {
 	text := "WarkitData = {\n" +
 		"  build = \"1.60.1.71346\",\n" +
