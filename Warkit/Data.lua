@@ -1047,7 +1047,7 @@ WarkitData = {
     [8122] = { name = "Take Five Bases", side = "H", bg = "AB", faction = 510, standing = 8 },
     [8271] = { name = "Hero of the Stormpike", side = "A", bg = "AV" },
     [8272] = { name = "Hero of the Frostwolf", side = "H", bg = "AV" },
-    [98916] = { name = "Take Full Control", side = "H", bg = "DI", faction = 2798, standing = 8 },
-    [98917] = { name = "Darkspear Island Domination", side = "A", bg = "DI", faction = 2799, standing = 8 },
+    [98916] = { name = "Take Full Control", side = "H", bg = "DI" },
+    [98917] = { name = "Darkspear Island Domination", side = "A", bg = "DI" },
   },
 }
